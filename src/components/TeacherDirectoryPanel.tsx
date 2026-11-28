@@ -12,6 +12,9 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "./TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
+import { GOVERNORATES, governorateLabel } from "@/lib/teacher-directory";
+
+const MAX_CENTERS = 10;
 
 export function TeacherDirectoryPanel({ userId, courses }: { userId: string; courses: { id: string; title: string }[] }) {
   const { locale } = useI18n();
@@ -41,12 +44,46 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     },
   });
 
+  const centers = useQuery({
+    queryKey: ["my-centers", userId],
+    enabled: !!listing.data,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("teacher_centers").select("id, name, address, governorate").eq("teacher_id", userId).order("created_at");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const addCenter = useMutation({
+    mutationFn: async () => {
+      if (!cName.trim() || !cAddress.trim() || !cGov) throw new Error(ar ? "اكتب اسم السنتر وعنوانه واختر المحافظة" : "Enter the center name, address and governorate");
+      if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
+      const { error } = await supabase.from("teacher_centers").insert({ teacher_id: userId, name: cName.trim(), address: cAddress.trim(), governorate: cGov });
+      if (error) throw error;
+    },
+    onSuccess: () => { setCName(""); setCAddress(""); setCGov(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+  const removeCenter = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await supabase.from("teacher_centers").delete().eq("id", id).eq("teacher_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
   const [photoPath, setPhotoPath] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [bio, setBio] = useState("");
   const [grades, setGrades] = useState("");
   const [subjects, setSubjects] = useState<string[]>([]);
   const [listed, setListed] = useState(true);
+  const [online, setOnline] = useState(false);
+  const [inPerson, setInPerson] = useState(false);
+  const [atCenter, setAtCenter] = useState(false);
+  const [cName, setCName] = useState("");
+  const [cAddress, setCAddress] = useState("");
+  const [cGov, setCGov] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -57,6 +94,9 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     setGrades(listing.data.grade_levels ?? "");
     setSubjects(listing.data.subjects ?? []);
     setListed(listing.data.is_listed);
+    setOnline(listing.data.teaches_online);
+    setInPerson(listing.data.teaches_in_person);
+    setAtCenter(listing.data.teaches_at_center);
   }, [listing.data]);
 
   const save = useMutation({
@@ -64,6 +104,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
       const { error } = await supabase.from("teacher_listings").upsert({
         teacher_id: userId, display_name: name.trim(), bio: bio.trim() || null,
         grade_levels: grades.trim() || null, subjects, is_listed: listed, photo_path: photoPath,
+        teaches_online: online, teaches_in_person: inPerson, teaches_at_center: atCenter,
       });
       if (error) throw error;
     },
@@ -154,12 +195,51 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
             );
           })}
         </div>
+        <fieldset className="grid gap-1.5 text-sm">
+          <legend className="mb-1 font-semibold">{ar ? "أقدّم الدروس" : "I teach"}</legend>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={online} onChange={(e) => setOnline(e.target.checked)} />{ar ? "أونلاين" : "Online"}</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={inPerson} onChange={(e) => setInPerson(e.target.checked)} />{ar ? "حضوري" : "In person"}</label>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={atCenter} onChange={(e) => setAtCenter(e.target.checked)} />{ar ? "في سنتر" : "At a center"}</label>
+        </fieldset>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />
           {ar ? "اظهر في دليل المدرسين" : "Show me in the directory"}
         </label>
         <Button type="submit" disabled={save.isPending || uploadPhoto.isPending}>{ar ? "حفظ" : "Save"}</Button>
       </form>
+
+      <section className="surface grid content-start gap-3 rounded-2xl p-5 lg:col-span-2">
+        <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
+        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمحافظة يظهرون للجميع في صفحة «المدرسون» حتى بدون تسجيل دخول." : "Name, address and governorate are shown to everyone on the Teachers page, even signed out."}</p>
+        {!listing.data ? (
+          <p className="text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا ثم أضف السناتر." : "Save your profile first, then add centers."}</p>
+        ) : (
+          <>
+            {!!centers.data?.length && (
+              <ul className="grid gap-2">
+                {centers.data.map((c) => (
+                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+                    <div className="min-w-0 flex-1 basis-48">
+                      <p className="font-semibold">{c.name}</p>
+                      <p className="break-words text-xs text-muted-foreground">{c.address} · {governorateLabel(c.governorate, locale)}</p>
+                    </div>
+                    <Button type="button" size="sm" variant="outline" disabled={removeCenter.isPending} onClick={() => { if (window.confirm(ar ? "حذف هذا السنتر؟" : "Delete this center?")) removeCenter.mutate(c.id); }}>{ar ? "حذف" : "Delete"}</Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <div className="grid gap-2 sm:grid-cols-3">
+              <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={cName} onChange={(e) => setCName(e.target.value)} />
+              <Input placeholder={ar ? "العنوان" : "Address"} maxLength={200} value={cAddress} onChange={(e) => setCAddress(e.target.value)} />
+              <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cGov} onChange={(e) => setCGov(e.target.value)}>
+                <option value="">{ar ? "المحافظة…" : "Governorate…"}</option>
+                {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+              </select>
+            </div>
+            <div><Button type="button" disabled={addCenter.isPending} onClick={() => addCenter.mutate()}>{ar ? "إضافة سنتر" : "Add center"}</Button></div>
+          </>
+        )}
+      </section>
     </div>
   );
 }
