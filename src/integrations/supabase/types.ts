@@ -14,6 +14,122 @@ export type Database = {
   }
   public: {
     Tables: {
+      account_deletion_jobs: {
+        Row: {
+          block_acquired: boolean
+          block_token: string | null
+          created_at: string
+          id: string
+          last_error: string | null
+          lease_epoch: number
+          lease_until: string | null
+          phase: string
+          request_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          block_acquired?: boolean
+          block_token?: string | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          lease_epoch?: number
+          lease_until?: string | null
+          phase?: string
+          request_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          block_acquired?: boolean
+          block_token?: string | null
+          created_at?: string
+          id?: string
+          last_error?: string | null
+          lease_epoch?: number
+          lease_until?: string | null
+          phase?: string
+          request_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "account_deletion_jobs_request_id_fkey"
+            columns: ["request_id"]
+            isOneToOne: true
+            referencedRelation: "account_deletion_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      account_deletion_requests: {
+        Row: {
+          decided_at: string | null
+          decided_by: string | null
+          email: string | null
+          expires_at: string
+          full_name: string | null
+          id: string
+          requested_at: string
+          role: string | null
+          status: string
+          user_id: string
+          version: number
+          warning_version: number
+        }
+        Insert: {
+          decided_at?: string | null
+          decided_by?: string | null
+          email?: string | null
+          expires_at: string
+          full_name?: string | null
+          id?: string
+          requested_at?: string
+          role?: string | null
+          status?: string
+          user_id: string
+          version?: number
+          warning_version: number
+        }
+        Update: {
+          decided_at?: string | null
+          decided_by?: string | null
+          email?: string | null
+          expires_at?: string
+          full_name?: string | null
+          id?: string
+          requested_at?: string
+          role?: string | null
+          status?: string
+          user_id?: string
+          version?: number
+          warning_version?: number
+        }
+        Relationships: []
+      }
+      account_deletion_settings: {
+        Row: {
+          allowed_user_ids: string[]
+          enabled: boolean
+          singleton: boolean
+          warning_version: number
+        }
+        Insert: {
+          allowed_user_ids?: string[]
+          enabled?: boolean
+          singleton?: boolean
+          warning_version?: number
+        }
+        Update: {
+          allowed_user_ids?: string[]
+          enabled?: boolean
+          singleton?: boolean
+          warning_version?: number
+        }
+        Relationships: []
+      }
       activities: {
         Row: {
           course_id: string
@@ -330,16 +446,19 @@ export type Database = {
       }
       blocked_accounts: {
         Row: {
+          block_token: string
           blocked_at: string
           blocked_by: string
           user_id: string
         }
         Insert: {
+          block_token?: string
           blocked_at?: string
           blocked_by: string
           user_id: string
         }
         Update: {
+          block_token?: string
           blocked_at?: string
           blocked_by?: string
           user_id?: string
@@ -638,6 +757,69 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      departed_accounts: {
+        Row: {
+          cleanup_done: boolean
+          committed: boolean
+          email: string | null
+          full_name: string | null
+          left_at: string
+          role: string | null
+          user_id: string
+        }
+        Insert: {
+          cleanup_done?: boolean
+          committed?: boolean
+          email?: string | null
+          full_name?: string | null
+          left_at?: string
+          role?: string | null
+          user_id: string
+        }
+        Update: {
+          cleanup_done?: boolean
+          committed?: boolean
+          email?: string | null
+          full_name?: string | null
+          left_at?: string
+          role?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
+      departed_audit_history: {
+        Row: {
+          archived_at: string
+          counterpart_name: string | null
+          id: string
+          relation: string
+          row_id: string
+          snapshot: Json
+          source: string
+          user_id: string
+        }
+        Insert: {
+          archived_at?: string
+          counterpart_name?: string | null
+          id?: string
+          relation: string
+          row_id: string
+          snapshot: Json
+          source: string
+          user_id: string
+        }
+        Update: {
+          archived_at?: string
+          counterpart_name?: string | null
+          id?: string
+          relation?: string
+          row_id?: string
+          snapshot?: Json
+          source?: string
+          user_id?: string
+        }
+        Relationships: []
       }
       documents: {
         Row: {
@@ -970,6 +1152,7 @@ export type Database = {
           kind: string
           link: string | null
           read_at: string | null
+          ref_id: string | null
           title: string
           user_id: string
         }
@@ -980,6 +1163,7 @@ export type Database = {
           kind?: string
           link?: string | null
           read_at?: string | null
+          ref_id?: string | null
           title: string
           user_id: string
         }
@@ -990,6 +1174,7 @@ export type Database = {
           kind?: string
           link?: string | null
           read_at?: string | null
+          ref_id?: string | null
           title?: string
           user_id?: string
         }
@@ -1667,6 +1852,7 @@ export type Database = {
       teacher_centers: {
         Row: {
           address: string
+          area: string
           created_at: string
           governorate: string
           id: string
@@ -1675,6 +1861,7 @@ export type Database = {
         }
         Insert: {
           address: string
+          area?: string
           created_at?: string
           governorate: string
           id?: string
@@ -1683,6 +1870,7 @@ export type Database = {
         }
         Update: {
           address?: string
+          area?: string
           created_at?: string
           governorate?: string
           id?: string
@@ -1708,10 +1896,10 @@ export type Database = {
           is_listed: boolean
           photo_path: string | null
           subjects: string[]
+          teacher_id: string
           teaches_at_center: boolean
           teaches_in_person: boolean
           teaches_online: boolean
-          teacher_id: string
           updated_at: string
         }
         Insert: {
@@ -1722,10 +1910,10 @@ export type Database = {
           is_listed?: boolean
           photo_path?: string | null
           subjects?: string[]
+          teacher_id: string
           teaches_at_center?: boolean
           teaches_in_person?: boolean
           teaches_online?: boolean
-          teacher_id: string
           updated_at?: string
         }
         Update: {
@@ -1736,10 +1924,10 @@ export type Database = {
           is_listed?: boolean
           photo_path?: string | null
           subjects?: string[]
+          teacher_id?: string
           teaches_at_center?: boolean
           teaches_in_person?: boolean
           teaches_online?: boolean
-          teacher_id?: string
           updated_at?: string
         }
         Relationships: []
@@ -1930,12 +2118,24 @@ export type Database = {
         Args: { _course_id: string }
         Returns: boolean
       }
+      cancel_account_deletion_request: {
+        Args: { _id: string }
+        Returns: boolean
+      }
       child_report: { Args: { _student_id: string }; Returns: Json }
       choose_my_role: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: undefined
       }
+      count_owned_storage_objects: {
+        Args: { _user_id: string }
+        Returns: number
+      }
       course_is_published: { Args: { _course_id: string }; Returns: boolean }
+      decide_account_deletion_request: {
+        Args: { _approve: boolean; _id: string; _version: number }
+        Returns: string
+      }
       decide_join_request: {
         Args: { _approve: boolean; _course_id: string; _request_id: string }
         Returns: undefined
@@ -1943,6 +2143,44 @@ export type Database = {
       delete_rejected_question: {
         Args: { _question_id: string }
         Returns: undefined
+      }
+      deletion_allowed: { Args: { _user_id: string }; Returns: boolean }
+      deletion_blocker: { Args: { _user_id: string }; Returns: string }
+      deletion_job_abort: {
+        Args: { _epoch: number; _error: string; _job: string }
+        Returns: boolean
+      }
+      deletion_job_acquire_block: {
+        Args: { _epoch: number; _job: string }
+        Returns: boolean
+      }
+      deletion_job_claim: {
+        Args: { _job: string; _lease_seconds: number }
+        Returns: number
+      }
+      deletion_job_cleanup_rows: {
+        Args: { _epoch: number; _job: string }
+        Returns: boolean
+      }
+      deletion_job_holds_lease: {
+        Args: { _epoch: number; _job: string; _phase: string }
+        Returns: boolean
+      }
+      deletion_job_reconcile_gone: {
+        Args: { _epoch: number; _job: string }
+        Returns: boolean
+      }
+      deletion_job_save_departed: {
+        Args: { _epoch: number; _job: string }
+        Returns: boolean
+      }
+      deletion_job_set_phase: {
+        Args: { _epoch: number; _error?: string; _job: string; _phase: string }
+        Returns: boolean
+      }
+      deletion_runnable_jobs: {
+        Args: { _limit: number; _only: string[] }
+        Returns: string[]
       }
       get_my_link_code: { Args: { _regenerate?: boolean }; Returns: string }
       grant_teacher_access: {
@@ -1975,6 +2213,7 @@ export type Database = {
       is_account_blocked: { Args: never; Returns: boolean }
       is_class_teacher: { Args: { _class_id: string }; Returns: boolean }
       is_course_teacher: { Args: { _course_id: string }; Returns: boolean }
+      is_deletion_approver: { Args: never; Returns: boolean }
       is_enrolled: {
         Args: { _course_id: string; _user_id?: string }
         Returns: boolean
@@ -1983,6 +2222,39 @@ export type Database = {
       is_parent_of: { Args: { _student_id: string }; Returns: boolean }
       is_platform_owner: { Args: never; Returns: boolean }
       join_course: { Args: { _code: string }; Returns: string }
+      list_account_deletion_requests: {
+        Args: never
+        Returns: {
+          can_approve: boolean
+          email: string
+          expires_at: string
+          full_name: string
+          id: string
+          job_error: string
+          job_id: string
+          job_phase: string
+          owner_only: boolean
+          requested_at: string
+          role: string
+          status: string
+          user_id: string
+          version: number
+        }[]
+      }
+      list_departed_audit_history: {
+        Args: never
+        Returns: {
+          counterpart_name: string
+          departed_email: string
+          departed_name: string
+          left_at: string
+          relation: string
+          row_id: string
+          snapshot: Json
+          source: string
+          user_id: string
+        }[]
+      }
       list_my_children: {
         Args: never
         Returns: {
@@ -1992,6 +2264,7 @@ export type Database = {
           student_id: string
         }[]
       }
+      listing_is_visible: { Args: { _teacher_id: string }; Returns: boolean }
       match_source_chunks: {
         Args: { _count?: number; _course_id: string; _query: string }
         Returns: {
@@ -2002,7 +2275,25 @@ export type Database = {
           similarity: number
         }[]
       }
+      my_account_deletion_request: {
+        Args: never
+        Returns: {
+          expires_at: string
+          id: string
+          job_phase: string
+          requested_at: string
+          status: string
+        }[]
+      }
       redeem_link_code: { Args: { _code: string }; Returns: string }
+      request_account_deletion: {
+        Args: {
+          _acknowledged: boolean
+          _typed_email: string
+          _warning_version: number
+        }
+        Returns: string
+      }
       request_teacher_renewal: { Args: { _plan_id: string }; Returns: string }
       request_teacher_subscription: {
         Args: { _billing_cycle: string; _plan_id: string }
