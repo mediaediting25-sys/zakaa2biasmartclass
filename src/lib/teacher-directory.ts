@@ -1,60 +1,120 @@
-import { describe, expect, it } from "vitest";
-import { GOVERNORATES, centerKeyOf, filterTeachers, governorateLabel, groupCenters, listAreas, normalizeText } from "./teacher-directory";
-
-const t = (id: string, o = false, p = false, c = false) => ({ teacher_id: id, teaches_online: o, teaches_in_person: p, teaches_at_center: c });
-const teachers = [t("a", true), t("b", false, true), t("c", true, false, true), t("d")];
-const centers = [
-  { id: "1", teacher_id: "c", name: "X", address: "addr", governorate: "giza" },
-  { id: "2", teacher_id: "b", name: "Y", address: "addr", governorate: "cairo" },
+export const GOVERNORATES: { key: string; ar: string; en: string }[] = [
+  { key: "cairo", ar: "القاهرة", en: "Cairo" },
+  { key: "giza", ar: "الجيزة", en: "Giza" },
+  { key: "alexandria", ar: "الإسكندرية", en: "Alexandria" },
+  { key: "qalyubia", ar: "القليوبية", en: "Qalyubia" },
+  { key: "port_said", ar: "بورسعيد", en: "Port Said" },
+  { key: "suez", ar: "السويس", en: "Suez" },
+  { key: "damietta", ar: "دمياط", en: "Damietta" },
+  { key: "dakahlia", ar: "الدقهلية", en: "Dakahlia" },
+  { key: "sharqia", ar: "الشرقية", en: "Sharqia" },
+  { key: "monufia", ar: "المنوفية", en: "Monufia" },
+  { key: "gharbia", ar: "الغربية", en: "Gharbia" },
+  { key: "kafr_el_sheikh", ar: "كفر الشيخ", en: "Kafr El Sheikh" },
+  { key: "beheira", ar: "البحيرة", en: "Beheira" },
+  { key: "ismailia", ar: "الإسماعيلية", en: "Ismailia" },
+  { key: "fayoum", ar: "الفيوم", en: "Fayoum" },
+  { key: "beni_suef", ar: "بني سويف", en: "Beni Suef" },
+  { key: "minya", ar: "المنيا", en: "Minya" },
+  { key: "asyut", ar: "أسيوط", en: "Asyut" },
+  { key: "sohag", ar: "سوهاج", en: "Sohag" },
+  { key: "qena", ar: "قنا", en: "Qena" },
+  { key: "luxor", ar: "الأقصر", en: "Luxor" },
+  { key: "aswan", ar: "أسوان", en: "Aswan" },
+  { key: "red_sea", ar: "البحر الأحمر", en: "Red Sea" },
+  { key: "new_valley", ar: "الوادي الجديد", en: "New Valley" },
+  { key: "matrouh", ar: "مطروح", en: "Matrouh" },
+  { key: "north_sinai", ar: "شمال سيناء", en: "North Sinai" },
+  { key: "south_sinai", ar: "جنوب سيناء", en: "South Sinai" },
 ];
 
-describe("teacher directory", () => {
-  it("has 27 unique governorates", () => {
-    expect(GOVERNORATES).toHaveLength(27);
-    expect(new Set(GOVERNORATES.map((g) => g.key)).size).toBe(27);
-    expect(governorateLabel("giza", "ar")).toBe("الجيزة");
-    expect(governorateLabel("giza", "en")).toBe("Giza");
-  });
-  it("filters by mode", () => {
-    expect(filterTeachers(teachers, centers, "online", null).map((x) => x.teacher_id)).toEqual(["a", "c"]);
-    expect(filterTeachers(teachers, centers, "in_person", null).map((x) => x.teacher_id)).toEqual(["b"]);
-    expect(filterTeachers(teachers, centers, "center", null).map((x) => x.teacher_id)).toEqual(["c"]);
-  });
-  it("filters by governorate through the teacher's centers", () => {
-    expect(filterTeachers(teachers, centers, null, "cairo").map((x) => x.teacher_id)).toEqual(["b"]);
-    expect(filterTeachers(teachers, centers, "online", "cairo")).toEqual([]);
-    expect(filterTeachers(teachers, centers, null, null)).toHaveLength(4);
-  });
+export type TeacherMode = "online" | "in_person" | "center";
+export type DirectoryCenter = { id: string; teacher_id: string; name: string; address: string; governorate: string; area?: string | null };
+export type DirectoryTeacher = { teacher_id: string; teaches_online: boolean; teaches_in_person: boolean; teaches_at_center: boolean };
 
-  const ac = [
-    { id: "1", teacher_id: "a", name: "الحياة", address: "ش 1", governorate: "giza", area: "حدائق أكتوبر" },
-    { id: "2", teacher_id: "b", name: "الحياة ", address: "ش 1", governorate: "giza", area: "حدائق اكتوبر" },
-    { id: "3", teacher_id: "c", name: "النور", address: "ش 2", governorate: "giza", area: "الهرم" },
-    { id: "4", teacher_id: "c", name: "النور", address: "ش 3", governorate: "cairo", area: "مدينة نصر" },
-    { id: "5", teacher_id: "d", name: "بدون", address: "ش 4", governorate: "cairo" },
-  ];
-  it("normalizes Arabic spelling variants", () => {
-    expect(normalizeText(" حدائق  أكتوبر ")).toBe(normalizeText("حدائق اكتوبر"));
-    expect(normalizeText("مدرسة")).toBe(normalizeText("مدرسه"));
+export function governorateLabel(key: string, locale: string) {
+  const g = GOVERNORATES.find((x) => x.key === key);
+  return g ? (locale === "ar" ? g.ar : g.en) : key;
+}
+
+export function teacherHasMode(t: DirectoryTeacher, mode: TeacherMode) {
+  return mode === "online" ? t.teaches_online : mode === "in_person" ? t.teaches_in_person : t.teaches_at_center;
+}
+
+/** Lowercases and folds common Arabic spelling variants so "حدائق أكتوبر" and "حدائق اكتوبر" count as one area. */
+export function normalizeText(value: string | null | undefined) {
+  return (value ?? "")
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+export function centerMatchesArea(c: DirectoryCenter, area: string | null) {
+  return !area || normalizeText(c.area) === normalizeText(area);
+}
+
+/** Distinct area names (as first typed) used by centers, optionally inside one governorate. */
+export function listAreas(centers: DirectoryCenter[], governorate: string | null): string[] {
+  const seen = new Map<string, string>();
+  for (const c of centers) {
+    if (governorate && c.governorate !== governorate) continue;
+    const key = normalizeText(c.area);
+    if (key && !seen.has(key)) seen.set(key, (c.area ?? "").replace(/\s+/g, " ").trim());
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b, "ar"));
+}
+
+export function centerKeyOf(c: Pick<DirectoryCenter, "name" | "governorate" | "area">) {
+  return `${normalizeText(c.name)}|${c.governorate}|${normalizeText(c.area)}`;
+}
+
+export type CenterGroup = { key: string; name: string; address: string; governorate: string; area: string; teacherIds: string[] };
+
+/** One row per real-world center: the same name + governorate + area typed by several teachers is merged. */
+export function groupCenters(centers: DirectoryCenter[], governorate: string | null, area: string | null): CenterGroup[] {
+  const groups = new Map<string, CenterGroup>();
+  for (const c of centers) {
+    if (governorate && c.governorate !== governorate) continue;
+    if (!centerMatchesArea(c, area)) continue;
+    const key = centerKeyOf(c);
+    const g = groups.get(key);
+    if (g) {
+      if (!g.teacherIds.includes(c.teacher_id)) g.teacherIds.push(c.teacher_id);
+    } else {
+      groups.set(key, { key, name: c.name.trim(), address: c.address, governorate: c.governorate, area: (c.area ?? "").trim(), teacherIds: [c.teacher_id] });
+    }
+  }
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, "ar"));
+}
+
+/**
+ * Keeps teachers matching the chosen mode, governorate, area and center.
+ * Governorate, area and center all mean "has a center there"; when several are set, ONE center of the teacher must satisfy all of them.
+ */
+export function filterTeachers<T extends DirectoryTeacher>(
+  teachers: T[],
+  centers: DirectoryCenter[],
+  mode: TeacherMode | null,
+  governorate: string | null,
+  area: string | null = null,
+  centerKey: string | null = null,
+): T[] {
+  return teachers.filter((t) => {
+    if (mode && !teacherHasMode(t, mode)) return false;
+    if (governorate || area || centerKey) {
+      const ok = centers.some((c) => {
+        if (c.teacher_id !== t.teacher_id) return false;
+        if (governorate && c.governorate !== governorate) return false;
+        if (!centerMatchesArea(c, area)) return false;
+        if (centerKey && centerKeyOf(c) !== centerKey) return false;
+        return true;
+      });
+      if (!ok) return false;
+    }
+    return true;
   });
-  it("lists distinct areas per governorate and ignores empty ones", () => {
-    expect(listAreas(ac, "giza")).toEqual(["الهرم", "حدائق أكتوبر"]);
-    expect(listAreas(ac, "cairo")).toEqual(["مدينة نصر"]);
-    expect(listAreas(ac, null)).toHaveLength(3);
-  });
-  it("merges the same center typed by two teachers", () => {
-    const g = groupCenters(ac, "giza", null);
-    expect(g).toHaveLength(2);
-    expect(g.find((x) => x.name === "الحياة")?.teacherIds).toEqual(["a", "b"]);
-    expect(groupCenters(ac, "giza", "الهرم").map((x) => x.name)).toEqual(["النور"]);
-  });
-  it("filters teachers by area and by one specific center", () => {
-    const ts = [t("a", true), t("b"), t("c"), t("d"), t("e")];
-    expect(filterTeachers(ts, ac, null, "giza", "حدائق اكتوبر").map((x) => x.teacher_id)).toEqual(["a", "b"]);
-    expect(filterTeachers(ts, ac, null, null, "الهرم").map((x) => x.teacher_id)).toEqual(["c"]);
-    expect(filterTeachers(ts, ac, null, "cairo", "الهرم")).toEqual([]);
-    const key = centerKeyOf(ac[0]!);
-    expect(filterTeachers(ts, ac, null, "giza", null, key).map((x) => x.teacher_id)).toEqual(["a", "b"]);
-    expect(filterTeachers(ts, ac, "online", "giza", null, key).map((x) => x.teacher_id)).toEqual(["a"]);
-  });
-});
+}
