@@ -14,7 +14,7 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
-import { GOVERNORATES, filterTeachers, governorateLabel, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
+import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 
 type Search = { subject?: string | undefined };
 
@@ -51,6 +51,8 @@ function TeachersPage() {
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [mode, setMode] = useState<TeacherMode | null>(null);
   const [gov, setGov] = useState<string | null>(null);
+  const [area, setArea] = useState<string | null>(null);
+  const [centerKey, setCenterKey] = useState<string | null>(null);
 
   const listings = useQuery({
     queryKey: ["teacher-listings"],
@@ -68,7 +70,7 @@ function TeachersPage() {
   const centers = useQuery({
     queryKey: ["teacher-centers"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate").order("name");
+      const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate, area").order("name");
       if (error) throw error;
       return (data ?? []) as DirectoryCenter[];
     },
@@ -89,7 +91,9 @@ function TeachersPage() {
     },
   });
 
-  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov);
+  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey);
+  const areas = listAreas(centers.data ?? [], gov);
+  const centerGroups = groupCenters(centers.data ?? [], gov, area);
   const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
   const statusLabel = (s: string) =>
     s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
@@ -120,18 +124,40 @@ function TeachersPage() {
           {([[null, ar ? "الكل" : "All"], ["online", ar ? "أونلاين" : "Online"], ["in_person", ar ? "حضوري" : "In person"], ["center", ar ? "سنتر" : "Center"]] as [TeacherMode | null, string][]).map(([m, label]) => (
             <Button key={String(m)} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>{label}</Button>
           ))}
-          <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(e) => setGov(e.target.value || null)}>
+          <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(e) => { setGov(e.target.value || null); setArea(null); setCenterKey(null); }}>
             <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
             {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
           </select>
+          {areas.length > 0 && (
+            <select aria-label={ar ? "المنطقة" : "Area"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={area ?? ""} onChange={(e) => { setArea(e.target.value || null); setCenterKey(null); }}>
+              <option value="">{ar ? "كل المناطق" : "All areas"}</option>
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          )}
         </div>
+
+        {centerGroups.length > 0 && (
+          <section className="mt-6">
+            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {centerGroups.map((g) => (
+                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => setCenterKey(centerKey === g.key ? null : g.key)}
+                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
+                  <p className="break-words font-semibold">{g.name}</p>
+                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {listings.isLoading ? (
             <p className="text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
           ) : shown.length === 0 ? (
             <p className="text-muted-foreground">
-              {mode || gov
+              {mode || gov || area || centerKey
                 ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
                 : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
             </p>
@@ -161,7 +187,7 @@ function TeachersPage() {
                 {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).length > 0 && (
                   <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
                     {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).map((c) => (
-                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {governorateLabel(c.governorate, locale)}</li>
+                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</li>
                     ))}
                   </ul>
                 )}
