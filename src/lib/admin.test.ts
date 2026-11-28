@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { administrativePermissions, canManageBlock, canManageRoles, canUseAdminSection } from "./admin";
-it("gives general administration access to all eight sections", () => {
-  expect(administrativePermissions).toHaveLength(8);
+it("gives general administration access to all nine sections", () => {
+  expect(administrativePermissions).toHaveLength(9);
   for (const permission of administrativePermissions) expect(canUseAdminSection(false, ["general_admin"], permission)).toBe(true);
 });
 it("general administrators still cannot change or block other administrators", () => {
@@ -45,4 +45,10 @@ it("prevents administrators from blocking themselves or other administrators", (
 it("allows administrators to block students and the owner to manage administrators", () => {
   expect(canManageBlock(false, "admin", { user_id: "student", is_owner: false, roles: ["student"] })).toBe(true);
   expect(canManageBlock(true, "owner", { user_id: "admin", is_owner: false, roles: ["admin"] })).toBe(true);
+});
+it("grants centers separately and removes access when the grant is revoked", () => {
+  expect(canUseAdminSection(false, ["centers"], "centers")).toBe(true);
+  expect(canUseAdminSection(false, ["centers"], "subjects")).toBe(false);
+  expect(canUseAdminSection(false, ["subjects"], "centers")).toBe(false);
+  expect(canUseAdminSection(false, [], "centers")).toBe(false);
 });
