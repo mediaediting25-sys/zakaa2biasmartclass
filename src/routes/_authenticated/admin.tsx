@@ -10,6 +10,7 @@ import { PendingCleanupButton } from "@/components/PendingCleanupButton";
 import { PlatformEditors } from "@/components/PlatformEditors";
 import { SubscriptionManager } from "@/components/SubscriptionManager";
 import { SubjectManager } from "@/components/SubjectManager";
+import { CenterManager } from "@/components/CenterManager";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,7 +47,7 @@ function AdminPage() {
     general_admin: tr("الإدارة العامة"), users: tr("إدارة المستخدمين والحظر"), roles: tr("إدارة أدوار المستخدمين"),
     pricing: tr("إدارة الأسعار والباقات"), news: tr("إدارة الأخبار والتحديثات"),
     settings: tr("إدارة النصوص والإعدادات"), subscriptions: tr("إدارة الاشتراكات والمدد المجانية"),
-    subjects: tr("إدارة المواد الدراسية"),
+    subjects: tr("إدارة المواد الدراسية"), centers: tr("إدارة السناتر"),
   };
   const access = useQuery({ queryKey: ["admin-access", user?.id], refetchInterval: 5_000, refetchOnWindowFocus: "always", queryFn: async () => {
     const { data, error } = await supabase.rpc("is_platform_owner");
@@ -102,6 +103,7 @@ function AdminPage() {
     ...(visibleSections.includes("news") ? [{ id: "news", label: tr("الأخبار والتحديثات") }] : []),
     ...(visibleSections.includes("settings") ? [{ id: "settings", label: tr("النصوص والإعدادات") }] : []),
     ...(visibleSections.includes("subjects") ? [{ id: "subjects", label: tr("المواد الدراسية") }] : []),
+    ...(visibleSections.includes("centers") ? [{ id: "centers", label: tr("السناتر") }] : []),
   ];
   const activeTab = tabs.some(t => t.id === tab) ? tab : tabs[0]?.id;
 
@@ -173,5 +175,6 @@ function AdminPage() {
     {ready && user && visibleSections.includes("news") && <div className={activeTab === "news" ? "" : "hidden"}><PlatformEditors sections={["news"]} userId={user.id} /></div>}
     {ready && user && visibleSections.includes("settings") && <div className={activeTab === "settings" ? "" : "hidden"}><PlatformEditors sections={["settings"]} userId={user.id} /></div>}
     {ready && user && visibleSections.includes("subjects") && <div className={activeTab === "subjects" ? "" : "hidden"}><SubjectManager userId={user.id} /></div>}
+    {ready && user && visibleSections.includes("centers") && <div className={activeTab === "centers" ? "" : "hidden"}><CenterManager userId={user.id} /></div>}
   </AppShell>;
 }
