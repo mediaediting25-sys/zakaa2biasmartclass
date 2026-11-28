@@ -1664,6 +1664,41 @@ export type Database = {
           },
         ]
       }
+      teacher_centers: {
+        Row: {
+          address: string
+          created_at: string
+          governorate: string
+          id: string
+          name: string
+          teacher_id: string
+        }
+        Insert: {
+          address: string
+          created_at?: string
+          governorate: string
+          id?: string
+          name: string
+          teacher_id: string
+        }
+        Update: {
+          address?: string
+          created_at?: string
+          governorate?: string
+          id?: string
+          name?: string
+          teacher_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "teacher_centers_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "teacher_listings"
+            referencedColumns: ["teacher_id"]
+          },
+        ]
+      }
       teacher_listings: {
         Row: {
           bio: string | null
@@ -1673,6 +1708,9 @@ export type Database = {
           is_listed: boolean
           photo_path: string | null
           subjects: string[]
+          teaches_at_center: boolean
+          teaches_in_person: boolean
+          teaches_online: boolean
           teacher_id: string
           updated_at: string
         }
@@ -1684,6 +1722,9 @@ export type Database = {
           is_listed?: boolean
           photo_path?: string | null
           subjects?: string[]
+          teaches_at_center?: boolean
+          teaches_in_person?: boolean
+          teaches_online?: boolean
           teacher_id: string
           updated_at?: string
         }
@@ -1695,6 +1736,9 @@ export type Database = {
           is_listed?: boolean
           photo_path?: string | null
           subjects?: string[]
+          teaches_at_center?: boolean
+          teaches_in_person?: boolean
+          teaches_online?: boolean
           teacher_id?: string
           updated_at?: string
         }
