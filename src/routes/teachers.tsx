@@ -14,6 +14,7 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
+import { GOVERNORATES, filterTeachers, governorateLabel, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 
 type Search = { subject?: string | undefined };
 
@@ -37,7 +38,7 @@ export const Route = createFileRoute("/teachers")({
   component: TeachersPage,
 });
 
-type Listing = { photo_path: string | null; teacher_id: string; display_name: string; bio: string | null; subjects: string[]; grade_levels: string | null };
+type Listing = { photo_path: string | null; teacher_id: string; display_name: string; bio: string | null; subjects: string[]; grade_levels: string | null; teaches_online: boolean; teaches_in_person: boolean; teaches_at_center: boolean };
 
 function TeachersPage() {
   const { locale } = useI18n();
@@ -48,17 +49,28 @@ function TeachersPage() {
   const { user } = useSession();
   const { data: role } = useRole(user);
   const [openFor, setOpenFor] = useState<string | null>(null);
+  const [mode, setMode] = useState<TeacherMode | null>(null);
+  const [gov, setGov] = useState<string | null>(null);
 
   const listings = useQuery({
     queryKey: ["teacher-listings"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("teacher_listings")
-        .select("teacher_id, display_name, bio, subjects, grade_levels, photo_path")
+        .select("teacher_id, display_name, bio, subjects, grade_levels, photo_path, teaches_online, teaches_in_person, teaches_at_center")
         .eq("is_listed", true)
         .order("display_name");
       if (error) throw error;
       return (data ?? []) as Listing[];
+    },
+  });
+
+  const centers = useQuery({
+    queryKey: ["teacher-centers"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate").order("name");
+      if (error) throw error;
+      return (data ?? []) as DirectoryCenter[];
     },
   });
 
@@ -77,7 +89,7 @@ function TeachersPage() {
     },
   });
 
-  const shown = (listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject));
+  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov);
   const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
   const statusLabel = (s: string) =>
     s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
@@ -104,12 +116,24 @@ function TeachersPage() {
           ))}
         </div>
 
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {([[null, ar ? "الكل" : "All"], ["online", ar ? "أونلاين" : "Online"], ["in_person", ar ? "حضوري" : "In person"], ["center", ar ? "سنتر" : "Center"]] as [TeacherMode | null, string][]).map(([m, label]) => (
+            <Button key={String(m)} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>{label}</Button>
+          ))}
+          <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(e) => setGov(e.target.value || null)}>
+            <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
+            {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+          </select>
+        </div>
+
         <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {listings.isLoading ? (
             <p className="text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
           ) : shown.length === 0 ? (
             <p className="text-muted-foreground">
-              {ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
+              {mode || gov
+                ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
+                : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
             </p>
           ) : (
             shown.map((l) => (
@@ -127,6 +151,20 @@ function TeachersPage() {
                     <Badge key={s} variant="secondary">{subjectLabel(s, locale, catalog.data)}</Badge>
                   ))}
                 </div>
+                {(l.teaches_online || l.teaches_in_person || l.teaches_at_center) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {l.teaches_online && <Badge>{ar ? "أونلاين" : "Online"}</Badge>}
+                    {l.teaches_in_person && <Badge>{ar ? "حضوري" : "In person"}</Badge>}
+                    {l.teaches_at_center && <Badge>{ar ? "سنتر" : "Center"}</Badge>}
+                  </div>
+                )}
+                {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).length > 0 && (
+                  <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                    {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).map((c) => (
+                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {governorateLabel(c.governorate, locale)}</li>
+                    ))}
+                  </ul>
+                )}
                 <div className="mt-auto pt-4">
                   {!user ? (
                     <Button asChild className="w-full"><Link to="/auth">{ar ? "سجّل الدخول لتقديم طلب" : "Sign in to request"}</Link></Button>
