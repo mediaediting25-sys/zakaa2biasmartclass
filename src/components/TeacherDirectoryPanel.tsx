@@ -48,7 +48,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     queryKey: ["my-centers", userId],
     enabled: !!listing.data,
     queryFn: async () => {
-      const { data, error } = await supabase.from("teacher_centers").select("id, name, address, governorate").eq("teacher_id", userId).order("created_at");
+      const { data, error } = await supabase.from("teacher_centers").select("id, name, address, governorate, area").eq("teacher_id", userId).order("created_at");
       if (error) throw error;
       return data ?? [];
     },
@@ -57,10 +57,10 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     mutationFn: async () => {
       if (!cName.trim() || !cAddress.trim() || !cGov) throw new Error(ar ? "اكتب اسم السنتر وعنوانه واختر المحافظة" : "Enter the center name, address and governorate");
       if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
-      const { error } = await supabase.from("teacher_centers").insert({ teacher_id: userId, name: cName.trim(), address: cAddress.trim(), governorate: cGov });
+      const { error } = await supabase.from("teacher_centers").insert({ teacher_id: userId, name: cName.trim(), address: cAddress.trim(), governorate: cGov, area: cArea.trim().slice(0, 100) });
       if (error) throw error;
     },
-    onSuccess: () => { setCName(""); setCAddress(""); setCGov(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
+    onSuccess: () => { setCName(""); setCAddress(""); setCGov(""); setCArea(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
   const removeCenter = useMutation({
@@ -84,6 +84,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   const [cName, setCName] = useState("");
   const [cAddress, setCAddress] = useState("");
   const [cGov, setCGov] = useState("");
+  const [cArea, setCArea] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -210,7 +211,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
 
       <section className="surface grid content-start gap-3 rounded-2xl p-5 lg:col-span-2">
         <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
-        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمحافظة يظهرون للجميع في صفحة «المدرسون» حتى بدون تسجيل دخول." : "Name, address and governorate are shown to everyone on the Teachers page, even signed out."}</p>
+        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمنطقة والمحافظة يظهرون للجميع في صفحة «المدرسون» حتى بدون تسجيل دخول." : "Name, address, area and governorate are shown to everyone on the Teachers page, even signed out."}</p>
         {!listing.data ? (
           <p className="text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا ثم أضف السناتر." : "Save your profile first, then add centers."}</p>
         ) : (
@@ -221,16 +222,17 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
                   <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
                     <div className="min-w-0 flex-1 basis-48">
                       <p className="font-semibold">{c.name}</p>
-                      <p className="break-words text-xs text-muted-foreground">{c.address} · {governorateLabel(c.governorate, locale)}</p>
+                      <p className="break-words text-xs text-muted-foreground">{c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</p>
                     </div>
                     <Button type="button" size="sm" variant="outline" disabled={removeCenter.isPending} onClick={() => { if (window.confirm(ar ? "حذف هذا السنتر؟" : "Delete this center?")) removeCenter.mutate(c.id); }}>{ar ? "حذف" : "Delete"}</Button>
                   </li>
                 ))}
               </ul>
             )}
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
               <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={cName} onChange={(e) => setCName(e.target.value)} />
               <Input placeholder={ar ? "العنوان" : "Address"} maxLength={200} value={cAddress} onChange={(e) => setCAddress(e.target.value)} />
+              <Input placeholder={ar ? "المنطقة (مثال: مدينة نصر)" : "Area (e.g. Nasr City)"} maxLength={100} value={cArea} onChange={(e) => setCArea(e.target.value)} />
               <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cGov} onChange={(e) => setCGov(e.target.value)}>
                 <option value="">{ar ? "المحافظة…" : "Governorate…"}</option>
                 {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
