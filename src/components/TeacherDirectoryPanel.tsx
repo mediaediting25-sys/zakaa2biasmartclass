@@ -13,6 +13,7 @@ import { TeacherPhoto } from "./TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { GOVERNORATES, governorateLabel } from "@/lib/teacher-directory";
+import { publicCentersOptions, centerAreas, untyped } from "@/lib/center-catalog";
 
 const MAX_CENTERS = 10;
 
@@ -21,6 +22,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   const ar = locale === "ar";
   const qc = useQueryClient();
   const catalog = useQuery(publicSubjectsOptions);
+  const catalogCenters = useQuery(publicCentersOptions);
 
   const listing = useQuery({
     queryKey: ["my-listing", userId],
@@ -55,13 +57,13 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   });
   const addCenter = useMutation({
     mutationFn: async () => {
-      if (!cName.trim() || !cAddress.trim() || !cGov) throw new Error(ar ? "اكتب اسم السنتر وعنوانه واختر المحافظة" : "Enter the center name, address and governorate");
+      if (!cId) throw new Error(ar ? "اختر السنتر من القائمة" : "Choose a center from the list");
       if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
-      const { error } = await supabase.from("teacher_centers").insert({ teacher_id: userId, name: cName.trim(), address: cAddress.trim(), governorate: cGov, area: cArea.trim().slice(0, 100) });
+      const { error } = await untyped.from("teacher_centers").insert({ teacher_id: userId, center_id: cId, name: "-", address: "-", governorate: cGov, area: "" });
       if (error) throw error;
     },
-    onSuccess: () => { setCName(""); setCAddress(""); setCGov(""); setCArea(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
-    onError: (e: Error) => toast.error(e.message),
+    onSuccess: () => { setCId(""); setCGov(""); setCArea(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
+    onError: () => toast.error(ar ? "تعذرت إضافة السنتر. ربما أضفته من قبل." : "Could not add the center. You may have added it already."),
   });
   const removeCenter = useMutation({
     mutationFn: async (id: string) => {
@@ -81,8 +83,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   const [online, setOnline] = useState(false);
   const [inPerson, setInPerson] = useState(false);
   const [atCenter, setAtCenter] = useState(false);
-  const [cName, setCName] = useState("");
-  const [cAddress, setCAddress] = useState("");
+  const [cId, setCId] = useState("");
   const [cGov, setCGov] = useState("");
   const [cArea, setCArea] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -229,15 +230,21 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
                 ))}
               </ul>
             )}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={cName} onChange={(e) => setCName(e.target.value)} />
-              <Input placeholder={ar ? "العنوان" : "Address"} maxLength={200} value={cAddress} onChange={(e) => setCAddress(e.target.value)} />
-              <Input placeholder={ar ? "المنطقة (مثال: مدينة نصر)" : "Area (e.g. Nasr City)"} maxLength={100} value={cArea} onChange={(e) => setCArea(e.target.value)} />
-              <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cGov} onChange={(e) => setCGov(e.target.value)}>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cGov} onChange={(e) => { setCGov(e.target.value); setCArea(""); setCId(""); }}>
                 <option value="">{ar ? "المحافظة…" : "Governorate…"}</option>
                 {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
               </select>
+              <select aria-label={ar ? "المنطقة" : "Area"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cArea} disabled={!cGov} onChange={(e) => { setCArea(e.target.value); setCId(""); }}>
+                <option value="">{ar ? "كل المناطق" : "All areas"}</option>
+                {centerAreas(catalogCenters.data ?? [], cGov).map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+              <select aria-label={ar ? "السنتر" : "Center"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cId} disabled={!cGov} onChange={(e) => setCId(e.target.value)}>
+                <option value="">{ar ? "اختر السنتر…" : "Choose a center…"}</option>
+                {(catalogCenters.data ?? []).filter((c) => c.governorate === cGov && (!cArea || c.area === cArea) && !centers.data?.some((m) => m.name === c.name && m.address === c.address)).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.address}</option>)}
+              </select>
             </div>
+            {cGov && !catalogCenters.isPending && !(catalogCenters.data ?? []).some((c) => c.governorate === cGov) && <p className="text-xs text-muted-foreground">{ar ? "لا توجد سناتر مسجلة في هذه المحافظة بعد." : "No centers listed in this governorate yet."}</p>}
             <div><Button type="button" disabled={addCenter.isPending} onClick={() => addCenter.mutate()}>{ar ? "إضافة سنتر" : "Add center"}</Button></div>
           </>
         )}
