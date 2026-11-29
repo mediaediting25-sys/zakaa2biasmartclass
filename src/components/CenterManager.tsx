@@ -15,8 +15,11 @@ export function CenterManager({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<CatalogCenter | "new" | null>(null);
   const [filter, setFilter] = useState("");
+  const [teacherOnly, setTeacherOnly] = useState(false);
+  const [merging, setMerging] = useState<CatalogCenter | null>(null);
+  const [mergeTo, setMergeTo] = useState("");
   const catalog = useQuery({ queryKey: ["admin-centers", userId], queryFn: async (): Promise<CatalogCenter[]> => {
-    const { data, error } = await untyped.from("platform_centers").select("id, name, governorate, area, address, active").order("name");
+    const { data, error } = await untyped.from("platform_centers").select("id, name, governorate, area, address, active, added_by_teacher, created_at").order("name");
     if (error) throw error;
     return data ?? [];
   } });
@@ -34,15 +37,26 @@ export function CenterManager({ userId }: { userId: string }) {
     const { error } = await untyped.from("platform_centers").update({ active: !center.active }).eq("id", center.id).select("id").single();
     if (error) throw error;
   }, onSuccess: async () => { await refresh(); toast.success(ar ? "تم الحفظ" : "Saved"); }, onError: failed });
-  const shown = (catalog.data ?? []).filter(c => !filter.trim() || `${c.name} ${c.area} ${c.address}`.includes(filter.trim()));
+  const merge = useMutation({ mutationFn: async () => {
+    if (!merging || !mergeTo) throw new Error("Choose the center to keep");
+    const { error } = await untyped.rpc("merge_platform_centers", { _from: merging.id, _to: mergeTo });
+    if (error) throw error;
+  }, onSuccess: async () => { setMerging(null); setMergeTo(""); await refresh(); toast.success(ar ? "تم الدمج" : "Merged"); }, onError: failed });
+  const shown = (catalog.data ?? []).filter(c => (!teacherOnly || c.added_by_teacher) && (!filter.trim() || `${c.name} ${c.area} ${c.address}`.includes(filter.trim())));
   return <section aria-label={ar ? "إدارة السناتر" : "Manage centers"} className="space-y-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="flex items-center gap-2 text-xl font-bold"><MapPin className="size-5 text-primary" />{ar ? "إدارة السناتر" : "Manage centers"}</h2><Button onClick={() => setEditing("new")}><Plus className="size-4" />{ar ? "إضافة سنتر" : "Add center"}</Button></div>
     <p className="text-sm text-muted-foreground">{ar ? "المدرسون يختارون سنترهم من هذه القائمة. إخفاء السنتر يزيله من الاختيار للمدرسين الجدد، ولا يحذفه من صفحات المدرسين الحاليين." : "Teachers pick their center from this list. Hiding a center removes it from new choices but not from teachers already linked to it."}</p>
     <Input placeholder={ar ? "بحث بالاسم أو المنطقة أو العنوان" : "Search by name, area or address"} value={filter} onChange={e => setFilter(e.target.value)} />
+    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={teacherOnly} onChange={e => setTeacherOnly(e.target.checked)} />{ar ? "المضافة بواسطة المدرسين فقط" : "Added by teachers only"}</label>
     {catalog.isPending ? <p role="status">{ar ? "جارٍ التحميل…" : "Loading…"}</p> : catalog.isError ? <p role="alert" className="text-destructive">{ar ? "تعذر تحميل السناتر" : "Could not load centers"}</p> : shown.length === 0 ? <p className="text-sm text-muted-foreground">{ar ? "لا توجد سناتر بعد." : "No centers yet."}</p> : <div className="divide-y divide-border">{shown.map(center => <article key={center.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
-      <div className="min-w-0"><h3 className="break-words font-semibold">{center.name}</h3><p className="break-words text-sm text-muted-foreground">{center.address} · {center.area ? `${center.area} · ` : ""}{governorateLabel(center.governorate, locale)} · {center.active ? (ar ? "ظاهر" : "Visible") : (ar ? "مخفي" : "Hidden")}</p></div>
-      <div className="flex gap-2"><Button variant="outline" size="sm" disabled={visibility.isPending} onClick={() => setEditing(center)}><Pencil className="size-4" />{ar ? "تعديل" : "Edit"}</Button><Button variant="outline" size="sm" disabled={visibility.isPending} onClick={() => { if (center.active && !window.confirm(ar ? "إخفاء هذا السنتر من الاختيار؟" : "Hide this center from new choices?")) return; visibility.mutate(center); }}>{center.active ? <EyeOff className="size-4" /> : <Eye className="size-4" />}{center.active ? (ar ? "إخفاء" : "Hide") : (ar ? "إظهار" : "Show")}</Button></div>
+      <div className="min-w-0"><h3 className="break-words font-semibold">{center.name}</h3><p className="break-words text-sm text-muted-foreground">{center.address} · {center.area ? `${center.area} · ` : ""}{governorateLabel(center.governorate, locale)} · {center.active ? (ar ? "ظاهر" : "Visible") : (ar ? "مخفي" : "Hidden")}{center.added_by_teacher ? ` · ${ar ? "أضافه مدرس" : "Added by a teacher"}` : ""}</p></div>
+      <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={visibility.isPending} onClick={() => setEditing(center)}><Pencil className="size-4" />{ar ? "تعديل" : "Edit"}</Button><Button variant="outline" size="sm" disabled={visibility.isPending} onClick={() => { if (center.active && !window.confirm(ar ? "إخفاء هذا السنتر من الاختيار؟" : "Hide this center from new choices?")) return; visibility.mutate(center); }}>{center.active ? <EyeOff className="size-4" /> : <Eye className="size-4" />}{center.active ? (ar ? "إخفاء" : "Hide") : (ar ? "إظهار" : "Show")}</Button><Button variant="outline" size="sm" onClick={() => { setMerging(center); setMergeTo(""); }}>{ar ? "دمج" : "Merge"}</Button></div>
     </article>)}</div>}
+    <Dialog open={merging !== null} onOpenChange={open => { if (!open && !merge.isPending) setMerging(null); }}><DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto"><DialogHeader><DialogTitle>{ar ? "دمج سنتر مكرر" : "Merge a duplicate center"}</DialogTitle><DialogDescription>{merging ? `${merging.name} · ${merging.address}` : ""}</DialogDescription></DialogHeader>{merging && <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{ar ? "سيُنقل كل المدرسين المرتبطين بهذا السنتر إلى السنتر الذي تختاره، ثم يُخفى هذا السنتر." : "Teachers linked to this center move to the one you choose, then this center is hidden."}</p>
+      <select className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" value={mergeTo} onChange={e => setMergeTo(e.target.value)}><option value="">{ar ? "السنتر الصحيح…" : "Center to keep…"}</option>{(catalog.data ?? []).filter(c => c.active && c.id !== merging.id).map(c => <option key={c.id} value={c.id}>{c.name} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</option>)}</select>
+      <Button disabled={!mergeTo || merge.isPending} onClick={() => { if (window.confirm(ar ? "تأكيد الدمج؟" : "Confirm merge?")) merge.mutate(); }}>{ar ? "دمج" : "Merge"}</Button>
+    </div>}</DialogContent></Dialog>
     <Dialog open={editing !== null} onOpenChange={open => { if (!open && !save.isPending) setEditing(null); }}><DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto"><DialogHeader><DialogTitle>{editing === "new" ? (ar ? "إضافة سنتر" : "Add center") : (ar ? "تعديل السنتر" : "Edit center")}</DialogTitle><DialogDescription>{ar ? "الاسم والمحافظة والمنطقة والعنوان" : "Name, governorate, area and address"}</DialogDescription></DialogHeader>{editing && <form key={editing === "new" ? "new" : editing.id} className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(e.currentTarget); }}>
       <label className="block text-sm">{ar ? "اسم السنتر" : "Center name"}<Input name="name" required maxLength={100} defaultValue={editing === "new" ? "" : editing.name} /></label>
       <label className="block text-sm">{ar ? "المحافظة" : "Governorate"}<select name="governorate" required className="h-10 w-full rounded-md border border-input bg-background px-2 text-sm" defaultValue={editing === "new" ? "" : editing.governorate}><option value="">{ar ? "اختر…" : "Choose…"}</option>{GOVERNORATES.map(g => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}</select></label>
