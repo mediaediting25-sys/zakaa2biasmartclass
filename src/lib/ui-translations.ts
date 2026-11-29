@@ -213,6 +213,8 @@ const english: Record<string, string> = {
   "تم استبعاد سؤال مكرر.": "A repeated question was excluded.",
   "المدرسون": "Teachers",
   "ابحث عن معلم": "Find a teacher",
+  "شاشة ولي الأمر": "Parent screen",
+  "شاشة المعلم": "Teacher screen",
   "الأسئلة الشائعة": "Frequently asked questions",
   "ما هي منصة ذكاؤبيا سمارت كلاس؟": "What is Zakaa2obia Smart class?",
   "منصة تعليمية بالذكاء الاصطناعي تحوّل ملفات المنهج إلى دروس وأهداف وأسئلة تفاعلية يراجعها المعلم ويعتمدها قبل وصولها للطلاب.": "An AI education platform that turns syllabus files into lessons, objectives and interactive questions for teachers to review and approve before students see them.",
