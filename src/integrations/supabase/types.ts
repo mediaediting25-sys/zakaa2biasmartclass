@@ -1333,6 +1333,45 @@ export type Database = {
         }
         Relationships: []
       }
+      platform_centers: {
+        Row: {
+          active: boolean
+          added_by_teacher: boolean
+          address: string
+          area: string
+          created_at: string
+          created_by: string | null
+          governorate: string
+          id: string
+          name: string
+          updated_at: string
+        }
+        Insert: {
+          active?: boolean
+          added_by_teacher?: boolean
+          address: string
+          area?: string
+          created_at?: string
+          created_by?: string | null
+          governorate: string
+          id?: string
+          name: string
+          updated_at?: string
+        }
+        Update: {
+          active?: boolean
+          added_by_teacher?: boolean
+          address?: string
+          area?: string
+          created_at?: string
+          created_by?: string | null
+          governorate?: string
+          id?: string
+          name?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       platform_news: {
         Row: {
           body_ar: string
@@ -1853,6 +1892,7 @@ export type Database = {
         Row: {
           address: string
           area: string
+          center_id: string | null
           created_at: string
           governorate: string
           id: string
@@ -1862,6 +1902,7 @@ export type Database = {
         Insert: {
           address: string
           area?: string
+          center_id?: string | null
           created_at?: string
           governorate: string
           id?: string
@@ -1871,6 +1912,7 @@ export type Database = {
         Update: {
           address?: string
           area?: string
+          center_id?: string | null
           created_at?: string
           governorate?: string
           id?: string
@@ -1878,6 +1920,13 @@ export type Database = {
           teacher_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "teacher_centers_center_id_fkey"
+            columns: ["center_id"]
+            isOneToOne: false
+            referencedRelation: "platform_centers"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "teacher_centers_teacher_id_fkey"
             columns: ["teacher_id"]
@@ -2073,6 +2122,15 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_teacher_center: {
+        Args: {
+          _address: string
+          _area: string
+          _governorate: string
+          _name: string
+        }
+        Returns: string
+      }
       admin_list_accounts: {
         Args: never
         Returns: {
@@ -2275,6 +2333,10 @@ export type Database = {
           similarity: number
         }[]
       }
+      merge_platform_centers: {
+        Args: { _from: string; _to: string }
+        Returns: undefined
+      }
       my_account_deletion_request: {
         Args: never
         Returns: {
@@ -2285,6 +2347,7 @@ export type Database = {
           status: string
         }[]
       }
+      normalize_center_text: { Args: { _t: string }; Returns: string }
       redeem_link_code: { Args: { _code: string }; Returns: string }
       request_account_deletion: {
         Args: {
@@ -2323,6 +2386,7 @@ export type Database = {
         Args: { _grant: boolean; _permission: string; _user_id: string }
         Returns: undefined
       }
+      set_my_parent_mode: { Args: { _enabled: boolean }; Returns: undefined }
       teacher_access_active: { Args: never; Returns: boolean }
     }
     Enums: {
