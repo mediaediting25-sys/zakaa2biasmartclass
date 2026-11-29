@@ -16,12 +16,16 @@ import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 
-type Search = { subject?: string | undefined };
+type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 export const Route = createFileRoute("/teachers")({
   loader: ({ context }) => context.queryClient.ensureQueryData(publicSubjectsOptions),
   validateSearch: (s: Record<string, unknown>): Search => ({
-    subject: typeof s["subject"] === "string" && s["subject"] ? s["subject"] : undefined,
+    subject: str(s["subject"]),
+    gov: str(s["gov"]),
+    area: str(s["area"]),
+    center: str(s["center"]),
   }),
   head: () => ({
     meta: [
@@ -44,15 +48,15 @@ function TeachersPage() {
   const { locale } = useI18n();
   const catalog = useSuspenseQuery(publicSubjectsOptions);
   const ar = locale === "ar";
-  const { subject } = Route.useSearch();
+  const { subject, gov: govParam, area: areaParam, center: centerParam } = Route.useSearch();
   const navigate = Route.useNavigate();
   const { user } = useSession();
   const { data: role } = useRole(user);
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [mode, setMode] = useState<TeacherMode | null>(null);
-  const [gov, setGov] = useState<string | null>(null);
-  const [area, setArea] = useState<string | null>(null);
-  const [centerKey, setCenterKey] = useState<string | null>(null);
+  const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
+  const [area, setArea] = useState<string | null>(areaParam ?? null);
+  const [centerKey, setCenterKey] = useState<string | null>(centerParam ?? null);
 
   const listings = useQuery({
     queryKey: ["teacher-listings"],
