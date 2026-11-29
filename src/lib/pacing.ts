@@ -56,3 +56,53 @@ export function buildPlan(input: {
   });
   return sessions;
 }
+
+/** Keep only the units chosen for a term, in course order. An empty choice means "no units". */
+export function unitsForTerm<U extends { id: string }>(units: U[], unitIds: string[]): U[] {
+  const set = new Set(unitIds);
+  return units.filter((u) => set.has(u.id));
+}
+
+export type TermReportLesson = { lessonId?: string | undefined; title: string; type: "lesson" | "review"; firstDate: string; lastDate: string; sessions: number; minutes: number };
+export type TermReportUnit = { unitId: string; title: string; lessonCount: number; firstDate: string; lastDate: string; minutes: number; lessons: TermReportLesson[] };
+export type TermReport = { sessionCount: number; sessionMinutes: number; totalMinutes: number; firstDate: string; lastDate: string; units: TermReportUnit[] };
+
+/** Turns a built plan into per-unit / per-lesson dates and minutes (a session shared by N items gives each 1/N of the time). */
+export function termReport(sessions: PlanSession[], sessionMinutes: number, units: { id: string; title: string }[]): TermReport {
+  const mins = Number.isFinite(sessionMinutes) && sessionMinutes > 0 ? sessionMinutes : 60;
+  const rows = new Map<string, TermReportLesson & { unitId: string }>();
+  for (const s of sessions) {
+    for (const it of s.items) {
+      const key = it.type === "review" ? `r:${it.unitId}` : `l:${it.lessonId}`;
+      const share = mins / s.items.length;
+      const cur = rows.get(key);
+      if (cur) {
+        cur.lastDate = s.date;
+        cur.sessions += 1;
+        cur.minutes += share;
+      } else rows.set(key, { unitId: it.unitId, lessonId: it.lessonId, title: it.type === "review" ? it.title : it.title, type: it.type, firstDate: s.date, lastDate: s.date, sessions: 1, minutes: share });
+    }
+  }
+  const out: TermReportUnit[] = [];
+  for (const u of units) {
+    const ls = [...rows.values()].filter((r) => r.unitId === u.id).map(({ unitId: _u, ...r }) => ({ ...r, minutes: Math.round(r.minutes) }));
+    if (!ls.length) continue;
+    out.push({
+      unitId: u.id,
+      title: u.title,
+      lessonCount: ls.filter((l) => l.type === "lesson").length,
+      firstDate: ls.reduce((a, l) => (l.firstDate < a ? l.firstDate : a), ls[0]!.firstDate),
+      lastDate: ls.reduce((a, l) => (l.lastDate > a ? l.lastDate : a), ls[0]!.lastDate),
+      minutes: ls.reduce((a, l) => a + l.minutes, 0),
+      lessons: ls,
+    });
+  }
+  return {
+    sessionCount: sessions.length,
+    sessionMinutes: mins,
+    totalMinutes: sessions.length * mins,
+    firstDate: sessions[0]?.date ?? "",
+    lastDate: sessions[sessions.length - 1]?.date ?? "",
+    units: out,
+  };
+}
