@@ -111,7 +111,7 @@ export function HomeSearchTabs({ ar }: { ar: boolean }) {
     <section className="mx-auto w-full max-w-6xl px-4 py-12" aria-labelledby="home-search-title">
       <h2 id="home-search-title" className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "ابحث عن مدرسك" : "Find your teacher"}</h2>
       <p className="mt-2 text-muted-foreground">{ar ? "ابحث بالمادة، أو بالمدرس، أو بالسنتر القريب منك." : "Search by subject, by teacher, or by a center near you."}</p>
-      <Tabs value={tab} onValueChange={setTab} className="mt-6">
+      <Tabs dir={ar ? "rtl" : "ltr"} value={tab} onValueChange={setTab} className="mt-6">
         <div className="overflow-x-auto">
           <TabsList className="h-auto min-w-max gap-1 bg-muted p-2">
             <TabsTrigger value="subjects" className="min-h-11">{ar ? "بالمواد" : "Subjects"}</TabsTrigger>
