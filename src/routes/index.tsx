@@ -1,59 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useSuspenseQuery } from "@tanstack/react-query";
 import { BookOpenCheck, FileText, LineChart, ShieldCheck, Sparkles, UserRound, Users } from "lucide-react";
 
 import { SiteHeader } from "@/components/SiteHeader";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
-import { TeacherPhoto } from "@/components/TeacherPhoto";
-import { subjectLabel } from "@/lib/subjects";
+import { HomeSearchTabs } from "@/components/HomeSearchTabs";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { publicPlatformOptions } from "@/lib/platform";
 import learningCompanions from "@/assets/learning-companions.webp";
-
-function FeaturedTeachers({ ar }: { ar: boolean }) {
-  const { locale } = useI18n();
-  const catalog = useSuspenseQuery(publicSubjectsOptions);
-  const q = useQuery({
-    queryKey: ["teacher-listings-home"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("teacher_listings")
-        .select("teacher_id, display_name, subjects, grade_levels, photo_path")
-        .eq("is_listed", true)
-        .limit(6);
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
-  return (
-    <section className="mx-auto w-full max-w-6xl px-4 py-12">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-            <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "دليل المدرسين المتاحين حسب المادة" : "Available teachers by subject"}</h2>
-          <p className="mt-2 text-muted-foreground">{ar ? "اختر مدرسك واطلب الانضمام لمجموعته من خلالنا." : "Choose a teacher and request to join through us."}</p>
-        </div>
-        <Button asChild variant="outline"><Link to="/teachers">{ar ? "عرض كل المدرسين" : "All teachers"}</Link></Button>
-      </div>
-      <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {!q.data?.length ? (
-          <p className="text-muted-foreground">{ar ? "سيظهر المدرسون هنا فور انضمامهم للدليل." : "Teachers will appear here once they join the directory."}</p>
-        ) : (
-          q.data.map((t) => (
-            <Link key={t.teacher_id} to="/teachers" className="surface flex items-center gap-3 rounded-2xl p-5 transition-shadow hover:shadow-lg">
-              <TeacherPhoto path={t.photo_path} name={t.display_name} />
-              <div>
-                <div className="font-display font-bold">{t.display_name}</div>
-                <div className="text-xs text-muted-foreground">{t.subjects.map((s) => subjectLabel(s, locale, catalog.data)).join(" · ") || t.grade_levels}</div>
-              </div>
-            </Link>
-          ))
-        )}
-      </div>
-    </section>
-  );
-}
 
 export const Route = createFileRoute("/")({
   loader: ({ context }) => Promise.all([context.queryClient.ensureQueryData(publicPlatformOptions), context.queryClient.ensureQueryData(publicSubjectsOptions)]),
@@ -311,19 +266,7 @@ function Landing() {
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-6xl px-4 py-12">
-        <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "المواد الدراسية" : "Subjects"}</h2>
-        <p className="mt-2 text-muted-foreground">{ar ? "اختر مادة لترى المدرسين المتاحين لها على المنصة." : "Pick a subject to see its available teachers."}</p>
-        <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {catalog.data.map((s) => (
-            <Link key={s.subject_key} to="/teachers" search={{ subject: s.subject_key }} className="surface rounded-2xl p-4 text-center font-display font-bold transition-shadow hover:shadow-lg">
-              {ar ? s.name_ar : s.name_en}
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      <FeaturedTeachers ar={ar} />
+      <HomeSearchTabs ar={ar} />
       <FaqSection />
 
       <section className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-5 px-4 py-10">
