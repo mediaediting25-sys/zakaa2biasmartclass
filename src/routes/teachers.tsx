@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
-import { useRole, useSession } from "@/hooks/useSession";
+import { useRole, useRoles, useSession } from "@/hooks/useSession";
 import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
@@ -52,6 +52,8 @@ function TeachersPage() {
   const navigate = Route.useNavigate();
   const { user } = useSession();
   const { data: role } = useRole(user);
+  const { data: roles } = useRoles(user);
+  const teacherParent = role === "teacher" && !!roles?.includes("parent");
   const [openFor, setOpenFor] = useState<string | null>(null);
   const [mode, setMode] = useState<TeacherMode | null>(null);
   const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
@@ -82,7 +84,7 @@ function TeachersPage() {
 
   const myRequests = useQuery({
     queryKey: ["my-join-requests", user?.id],
-    enabled: !!user && role !== "teacher",
+    enabled: !!user && (role !== "teacher" || teacherParent),
     queryFn: async () => {
       if (!user) return [];
       const { data, error } = await supabase
@@ -198,8 +200,8 @@ function TeachersPage() {
                 <div className="mt-auto pt-4">
                   {!user ? (
                     <Button asChild className="w-full"><Link to="/auth">{ar ? "سجّل الدخول لتقديم طلب" : "Sign in to request"}</Link></Button>
-                  ) : role === "teacher" || role === "admin" ? null : openFor === l.teacher_id ? (
-                    <RequestForm listing={l} role={role} defaultSubject={subject} onDone={() => setOpenFor(null)} />
+                  ) : (role === "teacher" && !teacherParent) || role === "admin" || l.teacher_id === user.id ? null : openFor === l.teacher_id ? (
+                    <RequestForm listing={l} role={teacherParent ? "parent" : role} defaultSubject={subject} onDone={() => setOpenFor(null)} />
                   ) : (
                     <Button className="w-full" onClick={() => setOpenFor(l.teacher_id)}>
                       <Send className="size-4" /> {ar ? "اطلب الانضمام" : "Request to join"}
