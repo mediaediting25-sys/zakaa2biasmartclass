@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { requireLiveAccount } from "@/lib/live-account-middleware";
 import { questionIssues } from "./lesson-tools";
-import { assessmentOptions, batchReadyForPublication, distributeQuestionCount, canDeleteQuestion } from "./assessment";
+import { assessmentOptions, batchReadyForPublication, buildActivityTitle, distributeQuestionCount, canDeleteQuestion, isRepeatedQuestion } from "./assessment";
 import { requireTeacherAccess } from "./teacher-access";
 
 async function assertTeacher(supabase: any, courseId: string) {
@@ -174,7 +174,7 @@ export const publishCourse = createServerFn({ method: "POST" })
     const sb = context.supabase;
     await assertTeacher(sb, data.courseId);
     const [qs, acts, lessons] = await Promise.all([
-      sb.from("questions").select("id, stem, kind, activity_id, options, correct_answer, source_page, source_quote, status").eq("course_id", data.courseId).neq("status", "rejected"),
+      sb.from("questions").select("id, stem, kind, activity_id, options, correct_answer, source_page, source_quote, status, verification").eq("course_id", data.courseId).neq("status", "rejected"),
       sb.from("activities").select("id, lesson_id, status, published_at").eq("course_id", data.courseId),
       sb.from("lessons").select("id, unit_id").eq("course_id", data.courseId),
     ]);
@@ -288,4 +288,73 @@ export const setQuestionImage = createServerFn({ method: "POST" })
     if (updateError) throw new Error("تعذر حفظ الصورة");
     if (q.image_path) await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
     return { imagePath: path };
+  });
+
+const manualQuestionInput = z.object({
+  lessonId: z.string().uuid(),
+  batchKind: z.enum(["practice", "homework"]),
+  activityId: z.string().uuid().optional(),
+  type: z.enum(["multiple_choice", "true_false", "short_answer"]),
+  stem: z.string().trim().min(5, "اكتب نص السؤال").max(600),
+  options: z.array(z.string().trim().max(200)).max(6).default([]),
+  answer: z.string().trim().min(1, "اختر أو اكتب الإجابة الصحيحة").max(300),
+  accepted: z.array(z.string().trim().min(1).max(300)).max(8).default([]),
+  explanation: z.string().trim().max(500).default(""),
+});
+
+/** A teacher writes a question by hand: saved as a draft in a draft batch, to be approved and published like the AI ones. */
+export const addManualQuestion = createServerFn({ method: "POST" })
+  .middleware([requireLiveAccount])
+  .inputValidator((d: unknown) => manualQuestionInput.parse(d))
+  .handler(async ({ data, context }) => {
+    const sb = context.supabase;
+    const { data: lesson } = await sb.from("lessons").select("id, course_id, title").eq("id", data.lessonId).maybeSingle();
+    if (!lesson) throw new Error("الدرس غير موجود");
+    await assertTeacher(sb, lesson.course_id);
+
+    let options: string[] = [];
+    let correct: { value: string; accepted: string[] };
+    if (data.type === "short_answer") {
+      correct = { value: data.answer, accepted: data.accepted };
+    } else {
+      options = data.type === "true_false" ? ["صح", "خطأ"] : data.options.filter((o) => o.length > 0);
+      if (new Set(options.map((o) => o.toLowerCase())).size !== options.length) throw new Error("الخيارات مكررة");
+      if (options.length < 2) throw new Error("اكتب خيارين على الأقل");
+      if (!options.includes(data.answer)) throw new Error("الإجابة الصحيحة لازم تكون واحدة من الخيارات");
+      correct = { value: data.answer, accepted: [] };
+    }
+
+    const { data: existing, error: eErr } = await sb.from("questions").select("stem").eq("course_id", lesson.course_id).neq("status", "rejected");
+    if (eErr) throw eErr;
+    if (isRepeatedQuestion(data.stem, (existing ?? []).map((q) => q.stem))) throw new Error("السؤال ده موجود قبل كده أو شبهه جدًا");
+
+    let activityId = data.activityId;
+    if (activityId) {
+      const { data: act } = await sb.from("activities").select("id, course_id, lesson_id, status, published_at").eq("id", activityId).maybeSingle();
+      if (!act || act.course_id !== lesson.course_id || act.lesson_id !== lesson.id) throw new Error("الدفعة غير موجودة");
+      if (act.status === "published" || act.published_at) throw new Error("الدفعة منشورة؛ أنشئ دفعة جديدة");
+    } else {
+      const { count } = await sb.from("activities").select("id", { count: "exact", head: true }).eq("lesson_id", lesson.id).eq("kind", data.batchKind);
+      const title = buildActivityTitle({ language: "ar", homework: data.batchKind === "homework", lessonTitle: lesson.title, sequence: (count ?? 0) + 1 }).replace(/^(واجب|تدريب)/, (m) => `${m} (أسئلتي)`);
+      const { data: created, error: aErr } = await sb.from("activities").insert({ course_id: lesson.course_id, lesson_id: lesson.id, title, kind: data.batchKind, status: "draft" }).select("id").single();
+      if (aErr || !created) throw new Error("تعذر إنشاء الدفعة");
+      activityId = created.id;
+    }
+
+    const { count: n } = await sb.from("questions").select("id", { count: "exact", head: true }).eq("activity_id", activityId);
+    const { error } = await sb.from("questions").insert({
+      course_id: lesson.course_id,
+      activity_id: activityId,
+      kind: data.type,
+      stem: data.stem,
+      options,
+      correct_answer: correct,
+      explanation: data.explanation || null,
+      difficulty: "medium",
+      verification: { manual: true },
+      position: n ?? 0,
+      status: "draft",
+    });
+    if (error) throw new Error("تعذر حفظ السؤال");
+    return { activityId };
   });
