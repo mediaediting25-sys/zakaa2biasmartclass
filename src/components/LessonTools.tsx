@@ -14,6 +14,7 @@ import { untyped } from "@/lib/center-catalog";
 import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
 import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 import { LivingBookViewer } from "@/components/LivingBookViewer";
+import { PlanReport } from "@/components/PlanReport";
 
 type TermForm = { start: string; end: string; perPeriod: number; period: "week" | "month"; sessionMinutes: number; reviewPerUnit: boolean; unitIds: string[] };
 type InfoForm = { groupName: string; className: string; academicYear: string; subjectName: string };
@@ -126,7 +127,9 @@ export function PacingPanel({ courseId }: { courseId: string }) {
 
   const saved = rowFor(term);
   const report = saved ? termReport((saved.schedule ?? []) as PlanSession[], saved.session_minutes, unitsForTerm(allUnits, saved.unit_ids)) : null;
-  const hours = (mins: number) => { const h = mins / 60; return `${Number.isInteger(h) ? h : h.toFixed(1)} ${ar ? "ساعة" : "h"}`; };
+  const hours = (mins: number) => { if (mins < 60) return `${Math.round(mins)} ${ar ? "دقيقة" : "min"}`; const h = Math.round((mins / 60) * 10) / 10; return `${h} ${ar ? "ساعة" : "h"}`; };
+  const lessonsText = (n: number) => (ar ? (n === 1 ? "درس" : n === 2 ? "درسين" : n <= 10 ? `${n} دروس` : `${n} درس`) : `${n} ${n === 1 ? "lesson" : "lessons"}`);
+  const sameDates = f.end <= f.start;
   const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" });
   const tab = (t: 1 | 2) => `rounded-md px-4 py-2 text-sm font-semibold ${term === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`;
 
@@ -178,7 +181,8 @@ export function PacingPanel({ courseId }: { courseId: string }) {
             </div>
           )}
         </fieldset>
-        <div className="sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={m.isPending || !f.unitIds.length}>{m.isPending ? (ar ? "جارٍ الحساب…" : "Calculating…") : ar ? `احسب واحفظ الترم ${term === 1 ? "الأول" : "الثاني"}` : `Calculate and save term ${term}`}</Button></div>
+        {sameDates && <p className="text-sm text-amber-500 sm:col-span-2 lg:col-span-3">{ar ? "حدد بداية ونهاية الترم الحقيقية (النهاية لازم تبقى بعد البداية)" : "Set the real term start and end dates (end must be after start)"}</p>}
+        <div className="sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={m.isPending || !f.unitIds.length || sameDates}>{m.isPending ? (ar ? "جارٍ الحساب…" : "Calculating…") : ar ? `احسب واحفظ الترم ${term === 1 ? "الأول" : "الثاني"}` : `Calculate and save term ${term}`}</Button></div>
       </form>
 
       {report && report.units.length > 0 && (
@@ -191,7 +195,7 @@ export function PacingPanel({ courseId }: { courseId: string }) {
             <tbody>
               {report.units.map((u) => (
                 <Fragment key={u.unitId}>
-                  <tr className="border-b border-border bg-muted/40 font-semibold"><td className="p-2">{u.title} <span className="font-normal text-muted-foreground">({ar ? `${u.lessonCount} دروس` : `${u.lessonCount} lessons`})</span></td><td className="p-2 whitespace-nowrap">{fmt(u.firstDate)}</td><td className="p-2 whitespace-nowrap">{fmt(u.lastDate)}</td><td className="p-2 whitespace-nowrap">{hours(u.minutes)}</td></tr>
+                  <tr className="border-b border-border bg-muted/40 font-semibold"><td className="p-2">{u.title} <span className="font-normal text-muted-foreground">({lessonsText(u.lessonCount)})</span></td><td className="p-2 whitespace-nowrap">{fmt(u.firstDate)}</td><td className="p-2 whitespace-nowrap">{fmt(u.lastDate)}</td><td className="p-2 whitespace-nowrap">{hours(u.minutes)}</td></tr>
                   {u.lessons.map((l, i) => (
                     <tr key={i} className="border-b border-border/50 last:border-0">
                       <td className="p-2 ps-6">{l.type === "review" && <Badge variant="secondary" className="me-2">{ar ? "مراجعة" : "Review"}</Badge>}{l.title}</td>
@@ -207,10 +211,14 @@ export function PacingPanel({ courseId }: { courseId: string }) {
         </div>
       )}
 
-      {terms.data && terms.data.length > 0 && (others.data?.length ?? 0) > 0 && (
+      {terms.data && terms.data.length > 0 && (
         <div className="mt-4 rounded-xl border border-border p-3">
-          <Button type="button" variant="outline" onClick={() => setCopyOpen(!copyOpen)}><Copy className="me-2 size-4" />{ar ? "انسخ الخطة لمجموعات تانية" : "Copy plan to other groups"}</Button>
-          {copyOpen && (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => setCopyOpen(!copyOpen)}><Copy className="me-2 size-4" />{ar ? "انسخ الخطة لمجموعات تانية" : "Copy plan to other groups"}</Button>
+            <PlanReport courseId={courseId} />
+          </div>
+          {copyOpen && (others.data?.length ?? 0) === 0 && <p className="mt-3 text-sm text-muted-foreground">{ar ? "مفيش مجموعات تانية. اعمل كورس جديد للمجموعة التانية الأول وبعدها هتلاقيها هنا." : "No other groups yet. Create a course for the other group first and it will appear here."}</p>}
+          {copyOpen && (others.data?.length ?? 0) > 0 && (
             <div className="mt-3 space-y-2">
               <p className="text-xs text-muted-foreground">{ar ? "اختار المجموعات واكتب اسم كل مجموعة. هيتنسخ الترمين بالتواريخ والمدة، والوحدات بالترتيب. لو المجموعة عندها خطة هتتبدّل." : "Pick groups and type each group's name. Both terms, dates and session length are copied; units match by order. An existing plan in that group is replaced."}</p>
               {(others.data ?? []).map((o) => (
