@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronLeft, ChevronRight, Presentation, X } from "lucide-react";
-import { useState } from "react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Presentation, X } from "lucide-react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -10,71 +10,218 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { readSlides, type LessonSlide } from "@/lib/lesson-tools";
-import { generatePresentation, saveCoursePlan } from "@/lib/lesson-tools.functions";
-import type { PlanSession } from "@/lib/pacing";
+import { untyped } from "@/lib/center-catalog";
+import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
+import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 import { LivingBookViewer } from "@/components/LivingBookViewer";
 
+type TermForm = { start: string; end: string; perPeriod: number; period: "week" | "month"; sessionMinutes: number; reviewPerUnit: boolean; unitIds: string[] };
+type InfoForm = { groupName: string; className: string; academicYear: string; subjectName: string };
+type TermRow = { term: number; start_date: string; end_date: string; sessions_per_period: number; period: string; session_minutes: number; review_per_unit: boolean; unit_ids: string[]; schedule: unknown };
+
 export function PacingPanel({ courseId }: { courseId: string }) {
-  const { tr, locale, message } = useI18n();
+  const { locale, message } = useI18n();
+  const ar = locale === "ar";
   const qc = useQueryClient();
-  const save = useServerFn(saveCoursePlan);
-  const plan = useQuery({
-    queryKey: ["course-plan", courseId],
+  const saveTerm = useServerFn(saveTermPlan);
+  const copyPlan = useServerFn(copyPlanToGroups);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const course = useQuery({
+    queryKey: ["plan-course", courseId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("course_plans").select("*").eq("course_id", courseId).maybeSingle();
+      const { data, error } = await untyped.from("courses").select("id, title, subject, grade_level, teacher_id").eq("id", courseId).maybeSingle();
       if (error) throw error;
-      return data;
+      return data as { id: string; title: string; subject: string | null; grade_level: string | null; teacher_id: string } | null;
     },
   });
-  const today = new Date().toISOString().slice(0, 10);
-  const [form, setForm] = useState<{ start: string; end: string; perPeriod: number; period: "week" | "month"; reviewPerUnit: boolean } | null>(null);
-  const f = form ?? {
-    start: plan.data?.start_date ?? today,
-    end: plan.data?.end_date ?? today,
-    perPeriod: plan.data?.sessions_per_period ?? 2,
-    period: (plan.data?.period as "week" | "month") ?? "week",
-    reviewPerUnit: plan.data?.review_per_unit ?? true,
+  const units = useQuery({
+    queryKey: ["plan-units", courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("units").select("id, title").eq("course_id", courseId).neq("status", "rejected").order("position");
+      if (error) throw error;
+      return (data ?? []) as { id: string; title: string }[];
+    },
+  });
+  const terms = useQuery({
+    queryKey: ["course-terms", courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("course_term_plans").select("*").eq("course_id", courseId);
+      if (error) throw error;
+      return (data ?? []) as TermRow[];
+    },
+  });
+  const infoQ = useQuery({
+    queryKey: ["course-plan-info", courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("course_plan_info").select("*").eq("course_id", courseId).maybeSingle();
+      if (error) throw error;
+      return data as { group_name: string; class_name: string; academic_year: string; subject_name: string } | null;
+    },
+  });
+  const others = useQuery({
+    enabled: !!course.data?.teacher_id,
+    queryKey: ["plan-other-groups", course.data?.teacher_id, courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("courses").select("id, title").eq("teacher_id", course.data!.teacher_id).neq("id", courseId).order("title");
+      if (error) throw error;
+      return (data ?? []) as { id: string; title: string }[];
+    },
+  });
+
+  const [term, setTerm] = useState<1 | 2>(1);
+  const [edits, setEdits] = useState<{ 1?: Partial<TermForm>; 2?: Partial<TermForm> }>({});
+  const [infoEdit, setInfoEdit] = useState<Partial<InfoForm>>({});
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [picked, setPicked] = useState<Record<string, string>>({});
+
+  const allUnits = units.data ?? [];
+  const info: InfoForm = {
+    groupName: infoQ.data?.group_name ?? course.data?.title ?? "",
+    className: infoQ.data?.class_name ?? course.data?.grade_level ?? "",
+    academicYear: infoQ.data?.academic_year ?? "",
+    subjectName: infoQ.data?.subject_name ?? course.data?.subject ?? "",
+    ...infoEdit,
   };
-  const set = (p: Partial<typeof f>) => setForm({ ...f, ...p });
+  const rowFor = (t: 1 | 2) => terms.data?.find((r) => r.term === t);
+  const formFor = (t: 1 | 2): TermForm => {
+    const r = rowFor(t);
+    return {
+      start: r?.start_date ?? today,
+      end: r?.end_date ?? today,
+      perPeriod: r?.sessions_per_period ?? 2,
+      period: (r?.period as "week" | "month") ?? "week",
+      sessionMinutes: r?.session_minutes ?? 60,
+      reviewPerUnit: r?.review_per_unit ?? true,
+      unitIds: r ? r.unit_ids : t === 1 ? allUnits.map((u) => u.id) : [],
+      ...edits[t],
+    };
+  };
+  const f = formFor(term);
+  const otherTerm = term === 1 ? 2 : 1;
+  const set = (p: Partial<TermForm>) => setEdits({ ...edits, [term]: { ...edits[term], ...p } });
+  const toggleUnit = (id: string, on: boolean) => {
+    const mine = on ? [...f.unitIds, id] : f.unitIds.filter((x) => x !== id);
+    const theirs = formFor(otherTerm).unitIds.filter((x) => x !== id);
+    setEdits({ ...edits, [term]: { ...edits[term], unitIds: mine }, [otherTerm]: { ...edits[otherTerm], unitIds: on ? theirs : formFor(otherTerm).unitIds } });
+  };
+
+  const refresh = () => { for (const k of ["course-terms", "course-plan-info", "course-plan", "plan-other-groups"]) qc.invalidateQueries({ queryKey: [k] }); };
   const m = useMutation({
-    mutationFn: () => save({ data: { courseId, ...f } }),
-    onSuccess: () => { toast.success(tr("تم حفظ خطة التوزيع")); qc.invalidateQueries({ queryKey: ["course-plan", courseId] }); },
+    mutationFn: () => saveTerm({ data: { courseId, info, plan: { term, start: f.start, end: f.end, perPeriod: f.perPeriod, period: f.period, sessionMinutes: f.sessionMinutes, reviewPerUnit: f.reviewPerUnit, unitIds: f.unitIds } } }),
+    onSuccess: () => { toast.success(ar ? `تم حفظ خطة الترم ${term}` : `Term ${term} plan saved`); setEdits((e) => ({ ...e, [term]: undefined })); setInfoEdit({}); refresh(); },
     onError: (e: Error) => toast.error(message(e.message)),
   });
-  const schedule = (plan.data?.schedule ?? []) as PlanSession[];
+  const cp = useMutation({
+    mutationFn: () => copyPlan({ data: { sourceCourseId: courseId, targets: Object.entries(picked).filter(([, n]) => n.trim()).map(([id, groupName]) => ({ courseId: id, groupName })) } }),
+    onSuccess: (r) => {
+      const ok = r.results.filter((x) => x.ok).length;
+      const bad = r.results.filter((x) => !x.ok);
+      if (ok) toast.success(ar ? `تم النسخ إلى ${ok} مجموعة` : `Copied to ${ok} group(s)`);
+      for (const b of bad) toast.error(`${others.data?.find((o) => o.id === b.courseId)?.title ?? ""}: ${message(b.reason ?? "")}`);
+      setCopyOpen(false); setPicked({}); refresh();
+    },
+    onError: (e: Error) => toast.error(message(e.message)),
+  });
+
+  const saved = rowFor(term);
+  const report = saved ? termReport((saved.schedule ?? []) as PlanSession[], saved.session_minutes, unitsForTerm(allUnits, saved.unit_ids)) : null;
+  const hours = (mins: number) => { const h = mins / 60; return `${Number.isInteger(h) ? h : h.toFixed(1)} ${ar ? "ساعة" : "h"}`; };
+  const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" });
+  const tab = (t: 1 | 2) => `rounded-md px-4 py-2 text-sm font-semibold ${term === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`;
 
   return (
     <section className="pacing-panel surface mb-8 rounded-2xl p-5">
-      <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><CalendarDays className="size-5 text-primary" />{tr("خطة توزيع المنهج")}</h2>
-      <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
-        <label className="text-sm">{tr("تاريخ البداية")}<Input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} required /></label>
-        <label className="text-sm">{tr("تاريخ النهاية")}<Input type="date" value={f.end} min={f.start} onChange={(e) => set({ end: e.target.value })} required /></label>
-        <label className="text-sm">{tr("عدد الحصص")}<Input type="number" min={1} max={f.period === "week" ? 7 : 30} value={f.perPeriod} onChange={(e) => set({ perPeriod: Number(e.target.value) })} required /></label>
-        <label className="text-sm">{tr("كل")}
+      <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><CalendarDays className="size-5 text-primary" />{ar ? "خطة المنهج" : "Curriculum plan"}</h2>
+
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <label className="text-sm">{ar ? "اسم المجموعة" : "Group name"}<Input value={info.groupName} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, groupName: e.target.value })} /></label>
+        <label className="text-sm">{ar ? "الصف" : "Class"}<Input value={info.className} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, className: e.target.value })} /></label>
+        <label className="text-sm">{ar ? "العام الدراسي" : "Academic year"}<Input value={info.academicYear} maxLength={20} placeholder="2026/2027" onChange={(e) => setInfoEdit({ ...infoEdit, academicYear: e.target.value })} /></label>
+        <label className="text-sm">{ar ? "المادة" : "Subject"}<Input value={info.subjectName} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, subjectName: e.target.value })} /></label>
+      </div>
+
+      <div className="mb-3 flex gap-2" dir={ar ? "rtl" : "ltr"}>
+        <button type="button" className={tab(1)} onClick={() => setTerm(1)}>{ar ? "الترم الأول" : "Term 1"}{rowFor(1) ? " ✓" : ""}</button>
+        <button type="button" className={tab(2)} onClick={() => setTerm(2)}>{ar ? "الترم الثاني" : "Term 2"}{rowFor(2) ? " ✓" : ""}</button>
+      </div>
+
+      <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+        <label className="text-sm">{ar ? "بداية الترم" : "Term start"}<Input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} required /></label>
+        <label className="text-sm">{ar ? "نهاية الترم" : "Term end"}<Input type="date" value={f.end} min={f.start} onChange={(e) => set({ end: e.target.value })} required /></label>
+        <label className="text-sm">{ar ? "مدة الحصة (بالدقائق)" : "Session length (minutes)"}
+          <Input type="number" min={15} max={480} step={5} value={f.sessionMinutes} onChange={(e) => set({ sessionMinutes: Number(e.target.value) })} required />
+          <span className="mt-1 flex gap-1">{[60, 90, 120].map((v) => <button key={v} type="button" className="rounded border border-input px-2 py-0.5 text-xs" onClick={() => set({ sessionMinutes: v })}>{v === 60 ? (ar ? "ساعة" : "1h") : v === 90 ? (ar ? "ساعة ونصف" : "1.5h") : (ar ? "ساعتين" : "2h")}</button>)}</span>
+        </label>
+        <label className="text-sm">{ar ? "عدد الحصص" : "Sessions"}<Input type="number" min={1} max={f.period === "week" ? 7 : 30} value={f.perPeriod} onChange={(e) => set({ perPeriod: Number(e.target.value) })} required /></label>
+        <label className="text-sm">{ar ? "كل" : "per"}
           <select className="h-10 w-full rounded-md border border-input bg-background px-3" value={f.period} onChange={(e) => set({ period: e.target.value as "week" | "month" })}>
-            <option value="week">{tr("أسبوع")}</option><option value="month">{tr("شهر")}</option>
+            <option value="week">{ar ? "أسبوع" : "week"}</option><option value="month">{ar ? "شهر" : "month"}</option>
           </select>
         </label>
-        <div className="flex flex-col justify-end gap-2">
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.reviewPerUnit} onChange={(e) => set({ reviewPerUnit: e.target.checked })} />{tr("حصة مراجعة بعد كل وحدة")}</label>
-          <Button type="submit" disabled={m.isPending}>{m.isPending ? tr("جارٍ الحساب…") : tr("احسب واحفظ الخطة")}</Button>
-        </div>
+        <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={f.reviewPerUnit} onChange={(e) => set({ reviewPerUnit: e.target.checked })} />{ar ? "حصة مراجعة بعد كل وحدة" : "Review session after each unit"}</label>
+
+        <fieldset className="sm:col-span-2 lg:col-span-3">
+          <legend className="mb-1 text-sm font-semibold">{ar ? `وحدات الترم ${term === 1 ? "الأول" : "الثاني"}` : `Units in term ${term}`}</legend>
+          {allUnits.length === 0 ? <p className="text-sm text-muted-foreground">{ar ? "ارفع المنهج وحلّله أولاً" : "Upload and analyse the curriculum first"}</p> : (
+            <div className="grid gap-1 sm:grid-cols-2">
+              {allUnits.map((u) => {
+                const inOther = formFor(otherTerm).unitIds.includes(u.id);
+                return (
+                  <label key={u.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={f.unitIds.includes(u.id)} onChange={(e) => toggleUnit(u.id, e.target.checked)} />
+                    <span>{u.title}</span>
+                    {inOther && <Badge variant="secondary">{ar ? `في الترم ${otherTerm === 1 ? "الأول" : "الثاني"}` : `in term ${otherTerm}`}</Badge>}
+                  </label>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+        <div className="sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={m.isPending || !f.unitIds.length}>{m.isPending ? (ar ? "جارٍ الحساب…" : "Calculating…") : ar ? `احسب واحفظ الترم ${term === 1 ? "الأول" : "الثاني"}` : `Calculate and save term ${term}`}</Button></div>
       </form>
-      {schedule.length > 0 && (
-        <div className="pacing-schedule mt-4 max-h-96 overflow-auto rounded-xl border border-border">
+
+      {report && report.units.length > 0 && (
+        <div className="pacing-schedule mt-4 max-h-[28rem] overflow-auto rounded-xl border border-border">
+          <p className="border-b border-border p-2 text-sm text-muted-foreground">
+            {ar ? `${report.sessionCount} حصة × ${report.sessionMinutes} دقيقة = ${hours(report.totalMinutes)} (${fmt(report.firstDate)} → ${fmt(report.lastDate)})` : `${report.sessionCount} sessions × ${report.sessionMinutes} min = ${hours(report.totalMinutes)} (${fmt(report.firstDate)} → ${fmt(report.lastDate)})`}
+          </p>
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-border text-muted-foreground"><th className="p-2 text-start">#</th><th className="p-2 text-start">{tr("التاريخ")}</th><th className="p-2 text-start">{tr("الأسبوع")}</th><th className="p-2 text-start">{tr("المحتوى")}</th></tr></thead>
+            <thead><tr className="border-b border-border text-muted-foreground"><th className="p-2 text-start">{ar ? "الوحدة / الدرس" : "Unit / lesson"}</th><th className="p-2 text-start">{ar ? "من" : "From"}</th><th className="p-2 text-start">{ar ? "إلى" : "To"}</th><th className="p-2 text-start">{ar ? "الوقت" : "Time"}</th></tr></thead>
             <tbody>
-              {schedule.map((s) => (
-                <tr key={s.index} className="border-b border-border/50 last:border-0">
-                  <td className="p-2">{s.index + 1}</td>
-                  <td className="p-2 whitespace-nowrap">{new Date(s.date + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" })}</td>
-                  <td className="p-2">{s.week}</td>
-                  <td className="p-2">{s.items.map((it, i) => <span key={i} className="me-2 inline-flex items-center gap-1">{it.type === "review" && <Badge variant="secondary">{tr("مراجعة")}</Badge>}{it.title}</span>)}</td>
-                </tr>
+              {report.units.map((u) => (
+                <Fragment key={u.unitId}>
+                  <tr className="border-b border-border bg-muted/40 font-semibold"><td className="p-2">{u.title} <span className="font-normal text-muted-foreground">({ar ? `${u.lessonCount} دروس` : `${u.lessonCount} lessons`})</span></td><td className="p-2 whitespace-nowrap">{fmt(u.firstDate)}</td><td className="p-2 whitespace-nowrap">{fmt(u.lastDate)}</td><td className="p-2 whitespace-nowrap">{hours(u.minutes)}</td></tr>
+                  {u.lessons.map((l, i) => (
+                    <tr key={i} className="border-b border-border/50 last:border-0">
+                      <td className="p-2 ps-6">{l.type === "review" && <Badge variant="secondary" className="me-2">{ar ? "مراجعة" : "Review"}</Badge>}{l.title}</td>
+                      <td className="p-2 whitespace-nowrap">{fmt(l.firstDate)}</td>
+                      <td className="p-2 whitespace-nowrap">{l.lastDate === l.firstDate ? "" : fmt(l.lastDate)}</td>
+                      <td className="p-2 whitespace-nowrap">{l.minutes} {ar ? "د" : "min"}</td>
+                    </tr>
+                  ))}
+                </Fragment>
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {terms.data && terms.data.length > 0 && (others.data?.length ?? 0) > 0 && (
+        <div className="mt-4 rounded-xl border border-border p-3">
+          <Button type="button" variant="outline" onClick={() => setCopyOpen(!copyOpen)}><Copy className="me-2 size-4" />{ar ? "انسخ الخطة لمجموعات تانية" : "Copy plan to other groups"}</Button>
+          {copyOpen && (
+            <div className="mt-3 space-y-2">
+              <p className="text-xs text-muted-foreground">{ar ? "اختار المجموعات واكتب اسم كل مجموعة. هيتنسخ الترمين بالتواريخ والمدة، والوحدات بالترتيب. لو المجموعة عندها خطة هتتبدّل." : "Pick groups and type each group's name. Both terms, dates and session length are copied; units match by order. An existing plan in that group is replaced."}</p>
+              {(others.data ?? []).map((o) => (
+                <div key={o.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <label className="flex items-center gap-2"><input type="checkbox" checked={o.id in picked} onChange={(e) => { const n = { ...picked }; if (e.target.checked) n[o.id] = o.title; else delete n[o.id]; setPicked(n); }} />{o.title}</label>
+                  {o.id in picked && <Input className="h-8 w-48" value={picked[o.id]} maxLength={80} onChange={(e) => setPicked({ ...picked, [o.id]: e.target.value })} />}
+                </div>
+              ))}
+              <Button type="button" disabled={cp.isPending || !Object.values(picked).some((n) => n.trim())} onClick={() => { if (window.confirm(ar ? "هتتنسخ الخطة وتستبدل أي خطة موجودة في المجموعات المختارة. متأكد؟" : "This replaces any existing plan in the selected groups. Continue?")) cp.mutate(); }}>{cp.isPending ? (ar ? "جارٍ النسخ…" : "Copying…") : ar ? "انسخ" : "Copy"}</Button>
+            </div>
+          )}
         </div>
       )}
     </section>
