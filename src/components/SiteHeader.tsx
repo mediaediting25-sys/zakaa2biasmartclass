@@ -47,7 +47,7 @@ export function SiteHeader() {
           <InstallButton />
           <ThemeToggle />
           <Button asChild variant="ghost" size="sm">
-            <Link to="/teachers">{tr("المدرسون")}</Link>
+            <Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link>
           </Button>
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link to="/pricing">{tr("الباقات والأسعار")}</Link>
