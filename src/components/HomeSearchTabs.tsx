@@ -114,9 +114,9 @@ export function HomeSearchTabs({ ar }: { ar: boolean }) {
       <Tabs dir={ar ? "rtl" : "ltr"} value={tab} onValueChange={setTab} className="mt-6">
         <div className="overflow-x-auto">
           <TabsList className="h-auto min-w-max gap-1 bg-muted p-2">
-            <TabsTrigger value="subjects" className="min-h-11">{ar ? "بالمواد" : "Subjects"}</TabsTrigger>
-            <TabsTrigger value="teachers" className="min-h-11">{ar ? "بالمدرسين" : "Teachers"}</TabsTrigger>
-            <TabsTrigger value="centers" className="min-h-11">{ar ? "بالسناتر" : "Centers"}</TabsTrigger>
+            <TabsTrigger value="subjects" className="min-h-11">{ar ? "بالمادة" : "By subject"}</TabsTrigger>
+            <TabsTrigger value="teachers" className="min-h-11">{ar ? "بالمعلم" : "By teacher"}</TabsTrigger>
+            <TabsTrigger value="centers" className="min-h-11">{ar ? "بالسنتر" : "By center"}</TabsTrigger>
           </TabsList>
         </div>
         <TabsContent value="subjects" className="mt-6">
