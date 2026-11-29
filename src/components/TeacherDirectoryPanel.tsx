@@ -55,6 +55,18 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
       return data ?? [];
     },
   });
+  const addNewCenter = useMutation({
+    mutationFn: async () => {
+      if (!cGov || !nName.trim() || !nAddress.trim()) throw new Error(ar ? "اختر المحافظة واكتب اسم السنتر وعنوانه" : "Choose the governorate and enter the center name and address");
+      if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
+      const made = await untyped.rpc("add_teacher_center", { _name: nName, _governorate: cGov, _area: nArea, _address: nAddress });
+      if (made.error) throw new Error(/limit/i.test(made.error.message) ? (ar ? "وصلت للحد اليومي لإضافة سناتر جديدة (٥). جرّب غدًا." : "Daily limit for new centers reached (5). Try tomorrow.") : /hidden/i.test(made.error.message) ? (ar ? "هذا السنتر موجود لكنه غير متاح حاليًا. تواصل مع الإدارة." : "That center exists but is not available. Contact the admins.") : (ar ? "تعذرت إضافة السنتر" : "Could not add the center"));
+      const { error } = await untyped.from("teacher_centers").insert({ teacher_id: userId, center_id: made.data, name: "-", address: "-", governorate: cGov, area: "" });
+      if (error) throw new Error(ar ? "تعذرت إضافة السنتر. ربما أضفته من قبل." : "Could not add the center. You may have added it already.");
+    },
+    onSuccess: () => { setNName(""); setNAddress(""); setNArea(""); setNewOpen(false); qc.invalidateQueries({ queryKey: ["public-centers"] }); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); toast.success(ar ? "تمت إضافة السنتر" : "Center added"); },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const addCenter = useMutation({
     mutationFn: async () => {
       if (!cId) throw new Error(ar ? "اختر السنتر من القائمة" : "Choose a center from the list");
@@ -84,6 +96,10 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   const [inPerson, setInPerson] = useState(false);
   const [atCenter, setAtCenter] = useState(false);
   const [cId, setCId] = useState("");
+  const [newOpen, setNewOpen] = useState(false);
+  const [nName, setNName] = useState("");
+  const [nArea, setNArea] = useState("");
+  const [nAddress, setNAddress] = useState("");
   const [cGov, setCGov] = useState("");
   const [cArea, setCArea] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
@@ -245,7 +261,14 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
               </select>
             </div>
             {cGov && !catalogCenters.isPending && !(catalogCenters.data ?? []).some((c) => c.governorate === cGov) && <p className="text-xs text-muted-foreground">{ar ? "لا توجد سناتر مسجلة في هذه المحافظة بعد." : "No centers listed in this governorate yet."}</p>}
-            <div><Button type="button" disabled={addCenter.isPending} onClick={() => addCenter.mutate()}>{ar ? "إضافة سنتر" : "Add center"}</Button></div>
+            <div className="flex flex-wrap gap-2"><Button type="button" disabled={addCenter.isPending} onClick={() => addCenter.mutate()}>{ar ? "إضافة سنتر" : "Add center"}</Button><Button type="button" variant="outline" onClick={() => setNewOpen(!newOpen)}>{ar ? "السنتر مش في القائمة؟ أضفه" : "Center not in the list? Add it"}</Button></div>
+            {newOpen && <div className="grid gap-2 rounded-xl border border-border p-3">
+              <p className="text-xs text-muted-foreground">{ar ? "اختر المحافظة من الأعلى ثم اكتب بيانات السنتر. لو السنتر موجود بنفس الاسم والمنطقة سيُستخدم الموجود. الحد ٥ سناتر جديدة يوميًا." : "Choose the governorate above, then enter the center. If the same name and area already exists, that one is used. Limit: 5 new centers per day."}</p>
+              <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={nName} onChange={(e) => setNName(e.target.value)} />
+              <Input placeholder={ar ? "المنطقة (مثال: مدينة نصر)" : "Area (e.g. Nasr City)"} maxLength={100} value={nArea} onChange={(e) => setNArea(e.target.value)} />
+              <Input placeholder={ar ? "العنوان" : "Address"} maxLength={200} value={nAddress} onChange={(e) => setNAddress(e.target.value)} />
+              <div><Button type="button" disabled={addNewCenter.isPending} onClick={() => addNewCenter.mutate()}>{ar ? "حفظ السنتر الجديد" : "Save new center"}</Button></div>
+            </div>}
           </>
         )}
       </section>
