@@ -426,7 +426,32 @@ const english: Record<string, string> = {
   "لم يُنشر «{0}»: {1}": "Not published “{0}”: {1}",
   " ({0} صفحة)": " ({0} pages)",
   " — الصحيحة: {0}": " — Correct answer: {0}",
-  "الباقات والأسعار": "Pricing"
+  "الباقات والأسعار": "Pricing",
+  "رسائل الإدارة": "Administration messages",
+  "المعلمون": "Teachers",
+  "أولياء الأمور": "Parents",
+  "الجميع": "Everyone",
+  "خبر": "News",
+  "تحديث": "Update",
+  "تحذير": "Warning",
+  "تكريم": "Reward",
+  "إلى": "To",
+  "النوع": "Type",
+  "نص الرسالة": "Message text",
+  "اكتب الرسالة هنا": "Write the message here",
+  "صورة (اختياري)": "Image (optional)",
+  "إرسال الرسالة": "Send message",
+  "تم إرسال الرسالة": "Message sent",
+  "تعذر إرسال الرسالة": "Unable to send the message",
+  "تعذر تحديث الرسالة": "Unable to update the message",
+  "تعذر حذف الرسالة": "Unable to delete the message",
+  "تعذر تحميل الرسائل": "Unable to load messages",
+  "موقوفة": "Paused",
+  "إيقاف": "Pause",
+  "إعادة تفعيل": "Reactivate",
+  "حذف الرسالة نهائيًا؟": "Delete this message permanently?",
+  "لا توجد رسائل بعد": "No messages yet",
+  "صورة مرفقة برسالة الإدارة": "Image attached to an administration message"
 };
 
 export function translateUi(locale: Locale, text: string, ...values: (string | number)[]) {
