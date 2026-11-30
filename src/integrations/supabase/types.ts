@@ -196,6 +196,47 @@ export type Database = {
           },
         ]
       }
+      admin_messages: {
+        Row: {
+          active: boolean
+          audience: string
+          body: string
+          created_at: string
+          created_by: string
+          id: string
+          image_path: string | null
+          kind: string
+        }
+        Insert: {
+          active?: boolean
+          audience: string
+          body: string
+          created_at?: string
+          created_by: string
+          id?: string
+          image_path?: string | null
+          kind?: string
+        }
+        Update: {
+          active?: boolean
+          audience?: string
+          body?: string
+          created_at?: string
+          created_by?: string
+          id?: string
+          image_path?: string | null
+          kind?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "admin_messages_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       admin_permissions: {
         Row: {
           granted_by: string
@@ -224,6 +265,27 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      admin_permissions_backup_1130: {
+        Row: {
+          granted_by: string | null
+          permission: string | null
+          updated_at: string | null
+          user_id: string | null
+        }
+        Insert: {
+          granted_by?: string | null
+          permission?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Update: {
+          granted_by?: string | null
+          permission?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+        }
+        Relationships: []
       }
       ai_feedback: {
         Row: {
@@ -658,6 +720,44 @@ export type Database = {
           },
         ]
       }
+      course_plan_info: {
+        Row: {
+          academic_year: string
+          class_name: string
+          course_id: string
+          created_at: string
+          group_name: string
+          subject_name: string
+          updated_at: string
+        }
+        Insert: {
+          academic_year?: string
+          class_name?: string
+          course_id: string
+          created_at?: string
+          group_name?: string
+          subject_name?: string
+          updated_at?: string
+        }
+        Update: {
+          academic_year?: string
+          class_name?: string
+          course_id?: string
+          created_at?: string
+          group_name?: string
+          subject_name?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_plan_info_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: true
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       course_plans: {
         Row: {
           course_id: string
@@ -697,6 +797,95 @@ export type Database = {
             foreignKeyName: "course_plans_course_id_fkey"
             columns: ["course_id"]
             isOneToOne: true
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      course_plans_backup_1129: {
+        Row: {
+          course_id: string | null
+          created_at: string | null
+          end_date: string | null
+          period: string | null
+          review_per_unit: boolean | null
+          schedule: Json | null
+          sessions_per_period: number | null
+          start_date: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          course_id?: string | null
+          created_at?: string | null
+          end_date?: string | null
+          period?: string | null
+          review_per_unit?: boolean | null
+          schedule?: Json | null
+          sessions_per_period?: number | null
+          start_date?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          course_id?: string | null
+          created_at?: string | null
+          end_date?: string | null
+          period?: string | null
+          review_per_unit?: boolean | null
+          schedule?: Json | null
+          sessions_per_period?: number | null
+          start_date?: string | null
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      course_term_plans: {
+        Row: {
+          course_id: string
+          created_at: string
+          end_date: string
+          period: string
+          review_per_unit: boolean
+          schedule: Json
+          session_minutes: number
+          sessions_per_period: number
+          start_date: string
+          term: number
+          unit_ids: string[]
+          updated_at: string
+        }
+        Insert: {
+          course_id: string
+          created_at?: string
+          end_date: string
+          period?: string
+          review_per_unit?: boolean
+          schedule?: Json
+          session_minutes?: number
+          sessions_per_period?: number
+          start_date: string
+          term: number
+          unit_ids?: string[]
+          updated_at?: string
+        }
+        Update: {
+          course_id?: string
+          created_at?: string
+          end_date?: string
+          period?: string
+          review_per_unit?: boolean
+          schedule?: Json
+          session_minutes?: number
+          sessions_per_period?: number
+          start_date?: string
+          term?: number
+          unit_ids?: string[]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_term_plans_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
             referencedRelation: "courses"
             referencedColumns: ["id"]
           },
