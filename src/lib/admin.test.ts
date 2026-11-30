@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { administrativePermissions, canManageBlock, canManageRoles, canUseAdminSection } from "./admin";
-it("gives general administration access to all nine sections", () => {
-  expect(administrativePermissions).toHaveLength(9);
+it("gives general administration access to all ten sections", () => {
+  expect(administrativePermissions).toHaveLength(10);
   for (const permission of administrativePermissions) expect(canUseAdminSection(false, ["general_admin"], permission)).toBe(true);
 });
 it("general administrators still cannot change or block other administrators", () => {
