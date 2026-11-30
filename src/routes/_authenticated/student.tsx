@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { StudentMaterials } from "@/components/CourseMaterials";
+import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
 import { listMyAttempts, listStudentActivities, listStudentCourses } from "@/lib/api";
 import { displayActivityTitle } from "@/lib/assessment";
 
@@ -120,6 +121,7 @@ function StudentHome() {
 
   return (
     <AppShell title={tr("لوحة الطالب")} homeTo="/student">
+      <AdminMessagesInbox audience="students" />
       <Card className="mb-6 p-5">
         <h2 className="mb-3 font-semibold">{tr("الانضمام لمقرر")}</h2>
         <form
