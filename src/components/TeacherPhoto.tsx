@@ -10,7 +10,7 @@ export function TeacherPhoto({ path, name }: { path?: string | null; name: strin
     staleTime: 45 * 60 * 1000,
     queryFn: async () => {
       if (!path) return null;
-      const { data, error } = await supabase.storage.from("teacher-avatars").createSignedUrl(path, 3600);
+      const { data, error } = await supabase.storage.from("teacher-avatars").createSignedUrl(path, 120);
       if (!error && data?.signedUrl) return data.signedUrl;
       return await getTeacherPhotoUrl({ data: { path } });
     },

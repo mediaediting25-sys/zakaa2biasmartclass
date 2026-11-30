@@ -31,7 +31,7 @@ function useMaterials(courseId: string) {
 async function openMaterial(m: Material) {
   if (m.link_url) { window.open(m.link_url, "_blank", "noopener"); return; }
   if (!m.storage_path) return;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 60 * 30);
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 60);
   if (error) { toast.error(error.message); return; }
   window.open(data.signedUrl, "_blank", "noopener");
 }

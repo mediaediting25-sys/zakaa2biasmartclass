@@ -54,7 +54,7 @@ export const getStudentActivity = createServerFn({ method: "POST" })
     const images = new Map<string, string>();
     for (const q of qs ?? []) {
       if (!q.image_path) continue;
-      const { data: signed } = await supabaseAdmin.storage.from("question-images").createSignedUrl(q.image_path, 3600);
+      const { data: signed } = await supabaseAdmin.storage.from("question-images").createSignedUrl(q.image_path, 120);
       if (signed?.signedUrl) images.set(q.id, signed.signedUrl);
     }
     return {

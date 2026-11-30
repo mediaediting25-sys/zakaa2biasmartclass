@@ -10,6 +10,6 @@ export const getTeacherPhotoUrl = createServerFn({ method: "POST" })
     if (!listing || data.path.split("/")[0] !== listing.teacher_id) return null;
     const { hiddenTeacherIds } = await import("@/server/directory.server");
     if ((await hiddenTeacherIds(supabaseAdmin as never)).has(listing.teacher_id)) return null;
-    const { data: signed } = await supabaseAdmin.storage.from("teacher-avatars").createSignedUrl(data.path, 3600);
+    const { data: signed } = await supabaseAdmin.storage.from("teacher-avatars").createSignedUrl(data.path, 120);
     return signed?.signedUrl ?? null;
   });
