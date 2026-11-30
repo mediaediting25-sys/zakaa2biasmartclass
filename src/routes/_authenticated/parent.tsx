@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
 
 export const Route = createFileRoute("/_authenticated/parent")({
   head: () => ({
@@ -152,6 +153,7 @@ function ParentHome() {
 
   return (
     <AppShell title={tr("لوحة ولي الأمر")} homeTo="/parent">
+      <AdminMessagesInbox audience="parents" />
       <Card className="mb-6 p-5">
         <h2 className="mb-1 font-semibold">{tr("ربط ابن جديد")}</h2>
         <p className="mb-3 text-sm text-muted-foreground">{tr("اطلب من ابنك رمز الربط من لوحة الطالب الخاصة به.")}</p>
