@@ -286,7 +286,7 @@ export const setQuestionImage = createServerFn({ method: "POST" })
     }
     const { error: updateError } = await context.supabase.from("questions").update({ image_path: path, status: "draft" }).eq("id", data.questionId);
     if (updateError) throw new Error("تعذر حفظ الصورة");
-    if (q.image_path) await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
+    if (q.image_path && q.image_path.startsWith(`${q.course_id}/`) && !q.image_path.includes("..")) await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
     return { imagePath: path };
   });
 
