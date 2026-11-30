@@ -70,22 +70,25 @@ async function quotaInfo(res: Response): Promise<{ permanent: boolean; waitMs: n
 }
 
 async function request<T>(model: string, action: string, body: unknown): Promise<T> {
-  const key = process.env["GEMINI_API_KEY"];
-  if (!key) throw new AiError("مفتاح Gemini غير مضبوط على الخادم", 503);
+  // Main key plus optional backups (GEMINI_API_KEY_2, GEMINI_API_KEY_3). A backup is used only when the current key is out of quota or rejected.
+  const keys = ["GEMINI_API_KEY", "GEMINI_API_KEY_2", "GEMINI_API_KEY_3"].map(name => process.env[name]?.trim()).filter((k): k is string => !!k);
+  if (!keys.length) throw new AiError("مفتاح Gemini غير مضبوط على الخادم", 503);
+  let keyIndex = 0;
   const payload = JSON.stringify(body);
   if (new TextEncoder().encode(payload).byteLength > MAX_JSON_BYTES) {
     throw new AiError("حجم الطلب كبير للإرسال المباشر. قسم الملف أو قلل حجم الصفحات", 413);
   }
   const deadline = Date.now() + REQUEST_BUDGET_MS;
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < MAX_ATTEMPTS + keys.length - 1; attempt++) {
     let res: Response | undefined;
+    let rotate = false;
     let status = 504;
     let mayRetry = true;
     let providerWait = 0;
     try {
       res = await fetch(`${API}/${encodeURIComponent(model)}:${action}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        headers: { "Content-Type": "application/json", "x-goog-api-key": keys[keyIndex]! },
         body: payload,
         signal: AbortSignal.timeout(Math.max(1, Math.min(ATTEMPT_TIMEOUT_MS, deadline - Date.now()))),
       });
@@ -95,8 +98,15 @@ async function request<T>(model: string, action: string, body: unknown): Promise
         catch { throw new AiError("وصل رد غير صالح أو غير مكتمل من Gemini. لم تتم إعادة الطلب تلقائيًا", 502); }
       }
       mayRetry = RETRYABLE.has(status);
+      if ((status === 401 || status === 403) && keyIndex + 1 < keys.length) {
+        try { await res.body?.cancel(); } catch { /* response cleanup only */ }
+        keyIndex++;
+        console.warn("Gemini key rejected, switching to the next key", { model, action, status });
+        continue;
+      }
       if (status === 429) {
         const quota = await quotaInfo(res);
+        rotate = keyIndex + 1 < keys.length;
         mayRetry = !quota.permanent;
         providerWait = quota.waitMs;
       } else {
@@ -106,6 +116,11 @@ async function request<T>(model: string, action: string, body: unknown): Promise
       if (error instanceof AiError) throw error;
       // Network/timeout failures can be transient. Google may have received the earlier request.
       status = 504;
+    }
+    if (rotate) {
+      keyIndex++;
+      console.warn("Gemini quota reached, switching to the next key", { model, action, status });
+      continue;
     }
     const delay = Math.max(providerWait, retryDelay(res, attempt));
     const canRetry = mayRetry && attempt + 1 < MAX_ATTEMPTS && Date.now() + delay + 5000 < deadline;
