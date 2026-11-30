@@ -594,6 +594,27 @@ export type Database = {
           },
         ]
       }
+      code_redeem_attempts: {
+        Row: {
+          failures: number
+          kind: string
+          locked_until: string | null
+          user_id: string
+        }
+        Insert: {
+          failures?: number
+          kind: string
+          locked_until?: string | null
+          user_id: string
+        }
+        Update: {
+          failures?: number
+          kind?: string
+          locked_until?: string | null
+          user_id?: string
+        }
+        Relationships: []
+      }
       content_items: {
         Row: {
           body: string | null
@@ -663,6 +684,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      course_codes_backup_1130: {
+        Row: {
+          backed_up_at: string | null
+          course_id: string | null
+          old_join_code: string | null
+          teacher_id: string | null
+          title: string | null
+        }
+        Insert: {
+          backed_up_at?: string | null
+          course_id?: string | null
+          old_join_code?: string | null
+          teacher_id?: string | null
+          title?: string | null
+        }
+        Update: {
+          backed_up_at?: string | null
+          course_id?: string | null
+          old_join_code?: string | null
+          teacher_id?: string | null
+          title?: string | null
+        }
+        Relationships: []
       }
       course_materials: {
         Row: {
@@ -1278,6 +1323,24 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      link_codes_backup_1130: {
+        Row: {
+          backed_up_at: string | null
+          old_code: string | null
+          student_id: string | null
+        }
+        Insert: {
+          backed_up_at?: string | null
+          old_code?: string | null
+          student_id?: string | null
+        }
+        Update: {
+          backed_up_at?: string | null
+          old_code?: string | null
+          student_id?: string | null
+        }
+        Relationships: []
       }
       mastery_records: {
         Row: {
@@ -2372,6 +2435,11 @@ export type Database = {
       child_report: { Args: { _student_id: string }; Returns: Json }
       choose_my_role: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
+        Returns: undefined
+      }
+      code_attempt_gate: { Args: { _kind: string }; Returns: undefined }
+      code_attempt_record: {
+        Args: { _kind: string; _success: boolean }
         Returns: undefined
       }
       count_owned_storage_objects: {
