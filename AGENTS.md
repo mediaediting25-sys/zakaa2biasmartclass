@@ -33,3 +33,4 @@
 - Parent-code redemption is non-consuming and requires a non-archived enrollment; rejected-question deletion is enforced in a teacher-authorized database function and refuses student-answer history.
 - Render living-book presentations from validated, browser-safe scene data and source-grounded tool outcomes, never generated scripts; keep the paper theme scoped to the viewer and retain legacy presentations for compatibility.
 - Keep teacher-directory helpers in the browser-safe production module and Vitest cases in its sibling test file; importing test code into pages breaks production builds.
+- Role, enrollment and listing-visibility database checks answer only for the caller, owner/administrators or system contexts; this stops them from revealing other users' data while RLS keeps working.
