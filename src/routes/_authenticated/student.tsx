@@ -131,7 +131,7 @@ function StudentHome() {
             if (code.trim()) join.mutate();
           }}
         >
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز المقرر (6 أحرف)")} maxLength={6} />
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز المقرر (12 حرفًا)")} maxLength={12} />
           <Button type="submit" disabled={join.isPending}>{tr("انضمام")}</Button>
         </form>
       </Card>
