@@ -158,7 +158,7 @@ function ParentHome() {
         <h2 className="mb-1 font-semibold">{tr("ربط ابن جديد")}</h2>
         <p className="mb-3 text-sm text-muted-foreground">{tr("اطلب من ابنك رمز الربط من لوحة الطالب الخاصة به.")}</p>
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) link.mutate(); }}>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز الربط (8 خانات)")} maxLength={8} />
+          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز الربط (12 خانة)")} maxLength={12} />
           <Button type="submit" disabled={link.isPending}>{tr("ربط")}</Button>
         </form>
       </Card>
