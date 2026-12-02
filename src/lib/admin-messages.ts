@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-export const messageAudiences = ["teachers", "students", "parents", "all"] as const;
+export const messageAudiences = ["teachers", "students", "parents", "all", "user"] as const;
 export type MessageAudience = (typeof messageAudiences)[number];
 
 export const messageKinds = ["news", "update", "warning", "reward"] as const;
@@ -12,6 +12,8 @@ export type AdminMessage = {
   kind: MessageKind;
   body: string;
   image_path: string | null;
+  recipient_id: string | null;
+  recipient_label: string | null;
   created_by: string;
   created_at: string;
   active: boolean;
@@ -32,6 +34,8 @@ export function audienceRoles(audience: MessageAudience): string[] {
       return ["parent"];
     case "all":
       return ["teacher", "student", "parent", "admin"];
+    case "user":
+      return [];
   }
 }
 
@@ -44,4 +48,16 @@ export function messageImagePath(messageId: string, fileName: string): string {
 /** A stored image path may only point inside the message's own folder. */
 export function isMessageImageInOwnFolder(messageId: string, path: string | null): boolean {
   return path === null || path.startsWith(`${messageId}/`);
+}
+
+export type MessageRecipient = { id: string; full_name: string | null; email: string | null; roles: string[] };
+
+/** A private message can only be read on a teacher, student or parent dashboard. */
+export function recipientCanSeeMessages(roles: string[]): boolean {
+  return roles.some((r) => r === "teacher" || r === "student" || r === "parent");
+}
+
+/** Short label stored with a private message so admins can see who it went to. */
+export function recipientLabel(r: Pick<MessageRecipient, "full_name" | "email">): string {
+  return [r.full_name?.trim(), r.email ? `<${r.email}>` : ""].filter(Boolean).join(" ").slice(0, 200);
 }
