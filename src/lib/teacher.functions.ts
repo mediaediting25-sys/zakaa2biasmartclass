@@ -71,16 +71,21 @@ export const generateQuestions = createServerFn({ method: "POST" })
     return generateLessonQuestions(supabaseAdmin, data.lessonId, data);
   });
 
-export const deleteRejectedQuestion = createServerFn({ method: "POST" })
+export const deleteQuestion = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
   .inputValidator((d: unknown) => z.object({ questionId: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
-    const { data: q, error } = await context.supabase.from("questions").select("course_id, status").eq("id", data.questionId).single();
+    const { data: q, error } = await context.supabase.from("questions").select("course_id, status, image_path").eq("id", data.questionId).single();
     if (error || !q) throw new Error("السؤال غير موجود");
     await assertTeacher(context.supabase, q.course_id);
-    if (!canDeleteQuestion(q.status)) throw new Error("يمكن حذف الأسئلة المرفوضة فقط");
-    const { error: deletionError } = await context.supabase.rpc("delete_rejected_question", { _question_id: data.questionId });
-    if (deletionError) throw new Error("تعذر حذف السؤال المرفوض");
+    if (!canDeleteQuestion(q.status)) throw new Error("تعذر حذف السؤال");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error: deletionError } = await (context.supabase as any).rpc("delete_teacher_question", { _question_id: data.questionId });
+    if (deletionError) throw new Error(String(deletionError.message ?? "").includes("student answers") ? "لا يمكن حذف سؤال أجاب عنه طلاب" : "تعذر حذف السؤال");
+    if (q.image_path && q.image_path.startsWith(`${q.course_id}/`) && !q.image_path.includes("..")) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
+    }
     return { deleted: true };
   });
 
