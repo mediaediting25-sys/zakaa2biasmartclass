@@ -39,11 +39,14 @@ export function AdminMessagesInbox({ audience }: { audience: "teachers" | "stude
     queryKey: ["admin-messages-inbox", audience],
     refetchInterval: 60_000,
     queryFn: async (): Promise<AdminMessage[]> => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const uid = sessionData.session?.user.id;
+      if (!uid) return [];
       const { data, error } = await untypedMessages
         .from("admin_messages")
-        .select("id, audience, kind, body, image_path, created_by, created_at, active")
+        .select("id, audience, kind, body, image_path, recipient_id, recipient_label, created_by, created_at, active")
         .eq("active", true)
-        .in("audience", [audience, "all"])
+        .or(`audience.in.(${audience},all),and(audience.eq.user,recipient_id.eq.${uid})`)
         .order("created_at", { ascending: false })
         .limit(10);
       if (error) throw error;
@@ -64,6 +67,7 @@ export function AdminMessagesInbox({ audience }: { audience: "teachers" | "stude
               <Badge variant={m.kind === "warning" ? "destructive" : m.kind === "reward" ? "default" : "secondary"}>
                 {kindLabels[m.kind]}
               </Badge>
+              {m.audience === "user" && <Badge variant="outline">{tr("رسالة خاصة لك")}</Badge>}
               <span className="text-xs text-muted-foreground" dir="ltr">
                 {new Date(m.created_at).toLocaleDateString("ar-EG")}
               </span>
