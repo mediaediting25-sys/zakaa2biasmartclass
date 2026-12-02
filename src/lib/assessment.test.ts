@@ -6,9 +6,9 @@ describe("teacher assessment rules", () => {
     for (const language of ["ar", "en", "both"]) expect(assessmentOptions.parse({ count: 5, language }).language).toBe(language);
     expect(assessmentOptions.safeParse({ count: 5, language: "fr" }).success).toBe(false);
   });
-  it("only allows deletion of rejected questions", () => {
-    expect(canDeleteQuestion("rejected")).toBe(true);
-    for (const status of ["draft", "approved", "published"]) expect(canDeleteQuestion(status)).toBe(false);
+  it("allows deleting a question in any known status", () => {
+    for (const status of ["draft", "approved", "rejected", "published"]) expect(canDeleteQuestion(status)).toBe(true);
+    expect(canDeleteQuestion("unknown")).toBe(false);
   });
   it("keeps a batch in review until all non-rejected questions are approved", () => {
     expect(batchReadyForPublication([{ status: "approved" }, { status: "draft" }], () => false)).toBe(false);
