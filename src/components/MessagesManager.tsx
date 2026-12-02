@@ -9,6 +9,9 @@ import {
   messageAudiences,
   messageKinds,
   messageImagePath,
+  recipientCanSeeMessages,
+  recipientLabel,
+  type MessageRecipient,
   type AdminMessage,
   type MessageAudience,
   type MessageKind,
@@ -28,12 +31,16 @@ export function MessagesManager({ userId }: { userId: string }) {
   const [audience, setAudience] = useState<MessageAudience>("teachers");
   const [kind, setKind] = useState<MessageKind>("news");
   const [image, setImage] = useState<File | null>(null);
+  const [recipientEmail, setRecipientEmail] = useState("");
+  const [recipient, setRecipient] = useState<MessageRecipient | null>(null);
+  const [lookupState, setLookupState] = useState<"idle" | "loading" | "notfound" | "error">("idle");
 
   const audienceLabels: Record<MessageAudience, string> = {
     teachers: tr("المعلمون"),
     students: tr("الطلاب"),
     parents: tr("أولياء الأمور"),
     all: tr("الجميع"),
+    user: tr("مستخدم محدد"),
   };
   const kindLabels: Record<MessageKind, string> = {
     news: tr("خبر"),
@@ -47,7 +54,7 @@ export function MessagesManager({ userId }: { userId: string }) {
     queryFn: async (): Promise<AdminMessage[]> => {
       const { data, error } = await untypedMessages
         .from("admin_messages")
-        .select("id, audience, kind, body, image_path, created_by, created_at, active")
+        .select("id, audience, kind, body, image_path, recipient_id, recipient_label, created_by, created_at, active")
         .order("created_at", { ascending: false })
         .limit(50);
       if (error) throw error;
@@ -60,14 +67,32 @@ export function MessagesManager({ userId }: { userId: string }) {
     await qc.invalidateQueries({ queryKey: ["admin-messages-inbox"] });
   };
 
+  const lookup = async () => {
+    const email = recipientEmail.trim();
+    if (!email) return;
+    setLookupState("loading");
+    setRecipient(null);
+    const { data, error } = await (supabase as unknown as { rpc: (fn: string, args: object) => Promise<{ data: MessageRecipient[] | null; error: unknown }> }).rpc("find_message_recipient", { _email: email });
+    if (error) return setLookupState("error");
+    const found = data?.[0];
+    if (!found) return setLookupState("notfound");
+    setRecipient(found);
+    setLookupState("idle");
+  };
+
   const send = useMutation({
     mutationFn: async () => {
       const text = body.trim();
       if (!text) throw new Error("Empty message");
+      if (audience === "user" && !recipient) throw new Error("No recipient");
       if (image && (!image.type.startsWith("image/") || image.size > MAX_IMAGE_BYTES)) throw new Error("Invalid image");
       const { data: rows, error: insertError } = await untypedMessages
         .from("admin_messages")
-        .insert({ audience, kind, body: text, created_by: userId })
+        .insert(
+          audience === "user" && recipient
+            ? { audience, kind, body: text, created_by: userId, recipient_id: recipient.id, recipient_label: recipientLabel(recipient) }
+            : { audience, kind, body: text, created_by: userId },
+        )
         .select("id");
       if (insertError) throw insertError;
       const id = rows?.[0]?.id as string | undefined;
@@ -90,6 +115,8 @@ export function MessagesManager({ userId }: { userId: string }) {
     onSuccess: async () => {
       setBody("");
       setImage(null);
+      setRecipient(null);
+      setRecipientEmail("");
       await refresh();
       toast.success(tr("تم إرسال الرسالة"));
     },
@@ -135,7 +162,11 @@ export function MessagesManager({ userId }: { userId: string }) {
               aria-label={tr("إلى")}
               className="ms-2 rounded-md border border-input bg-background p-2"
               value={audience}
-              onChange={(e) => setAudience(e.target.value as MessageAudience)}
+              onChange={(e) => {
+                setAudience(e.target.value as MessageAudience);
+                setRecipient(null);
+                setLookupState("idle");
+              }}
             >
               {messageAudiences.map((a) => (
                 <option key={a} value={a}>
@@ -160,6 +191,38 @@ export function MessagesManager({ userId }: { userId: string }) {
             </select>
           </label>
         </div>
+        {audience === "user" && (
+          <div className="space-y-2 rounded-xl border border-border p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="email"
+                dir="ltr"
+                className="max-w-xs"
+                aria-label={tr("بريد المستخدم")}
+                placeholder={tr("بريد المستخدم")}
+                value={recipientEmail}
+                onChange={(e) => {
+                  setRecipientEmail(e.target.value);
+                  setRecipient(null);
+                  setLookupState("idle");
+                }}
+              />
+              <Button type="button" variant="outline" disabled={!recipientEmail.trim() || lookupState === "loading"} onClick={lookup}>
+                {tr("بحث")}
+              </Button>
+            </div>
+            {recipient && (
+              <p className="text-sm" role="status">
+                {tr("المستلم")}: {recipientLabel(recipient)}
+                {!recipientCanSeeMessages(recipient.roles) && (
+                  <span className="mt-1 block text-destructive">{tr("هذا الحساب ليس معلمًا ولا طالبًا ولا ولي أمر، فلن يرى الرسالة")}</span>
+                )}
+              </p>
+            )}
+            {lookupState === "notfound" && <p className="text-sm text-destructive" role="alert">{tr("لا يوجد مستخدم بهذا البريد")}</p>}
+            {lookupState === "error" && <p className="text-sm text-destructive" role="alert">{tr("تعذر البحث عن المستخدم")}</p>}
+          </div>
+        )}
         <Textarea
           aria-label={tr("نص الرسالة")}
           placeholder={tr("اكتب الرسالة هنا")}
@@ -177,7 +240,7 @@ export function MessagesManager({ userId }: { userId: string }) {
             onChange={(e) => setImage(e.target.files?.[0] ?? null)}
           />
         </label>
-        <Button type="submit" disabled={send.isPending || !body.trim()}>
+        <Button type="submit" disabled={send.isPending || !body.trim() || (audience === "user" && !recipient)}>
           <Send className="size-4" />
           {tr("إرسال الرسالة")}
         </Button>
@@ -194,7 +257,7 @@ export function MessagesManager({ userId }: { userId: string }) {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={m.kind === "warning" ? "destructive" : "secondary"}>{kindLabels[m.kind]}</Badge>
-                  <Badge variant="outline">{audienceLabels[m.audience]}</Badge>
+                  <Badge variant="outline">{m.audience === "user" ? `${audienceLabels.user}: ${m.recipient_label ?? ""}` : audienceLabels[m.audience]}</Badge>
                   <span className="text-xs text-muted-foreground" dir="ltr">
                     {new Date(m.created_at).toLocaleString("ar-EG")}
                   </span>
