@@ -9,7 +9,7 @@ export const assessmentOptions = z.object({
 });
 export type AssessmentOptions = z.infer<typeof assessmentOptions>;
 
-export function canDeleteQuestion(status: string) { return status === "rejected"; }
+export function canDeleteQuestion(status: string) { return ["draft", "approved", "rejected", "published"].includes(status); }
 
 export function normalizeQuestion(text: string) {
   return text.normalize("NFKC").toLowerCase().replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/[^\p{L}\p{N}\s]/gu, " ").trim().replace(/\s+/g, " ");
