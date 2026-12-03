@@ -104,6 +104,7 @@ function StudentHome() {
   const { tr, locale, message } = useI18n();
   const qc = useQueryClient();
   const [code, setCode] = useState("");
+  const [tab, setTab] = useState<"courses" | "attempts" | "parent">("courses");
   const { data: courses = [] } = useQuery({ queryKey: ["student-courses"], queryFn: listStudentCourses });
   const { data: attempts = [] } = useQuery({ queryKey: ["my-attempts"], queryFn: () => listMyAttempts() });
 
@@ -123,6 +124,16 @@ function StudentHome() {
   return (
     <AppShell title={tr("لوحة الطالب")} homeTo="/student">
       <AdminMessagesInbox audience="students" />
+      <div role="tablist" className="mb-6 mt-2 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {([["courses", tr("مقرراتي")], ["attempts", tr("محاولاتي")], ["parent", tr("ربط ولي الأمر")]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+            className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (tab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={tab === "courses" ? "" : "hidden"}>
       <Card className="mb-6 p-5">
         <h2 className="mb-3 font-semibold">{tr("الانضمام لمقرر")}</h2>
         <form
@@ -149,11 +160,16 @@ function StudentHome() {
         ))}
         {!courses.length && <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب الرمز من معلمك.")}</p>}
       </div>
+      </div>
 
-      <ParentLinkCard />
+      <div className={tab === "parent" ? "" : "hidden"}>
+        <ParentLinkCard />
+      </div>
 
+      <div className={tab === "attempts" ? "" : "hidden"}>
+      {attempts.length === 0 && <p className="text-muted-foreground">{tr("لا توجد محاولات مسلّمة بعد.")}</p>}
       {attempts.length > 0 && (
-        <Card className="mt-6 p-5">
+        <Card className="p-5">
           <h2 className="mb-3 font-semibold">{tr("محاولاتي")}</h2>
           <ul className="space-y-1 text-sm">
             {attempts.map((a) => (
@@ -172,6 +188,7 @@ function StudentHome() {
           </ul>
         </Card>
       )}
+      </div>
     </AppShell>
   );
 }
@@ -189,7 +206,7 @@ function ParentLinkCard() {
     onError: (e: Error) => toast.error(message(e.message)),
   });
   return (
-    <Card className="mt-6 p-5">
+    <Card className="p-5">
       <h2 className="mb-1 font-semibold">{tr("ربط ولي الأمر")}</h2>
       <p className="mb-3 text-sm text-muted-foreground">{tr("أعطِ هذا الرمز لولي أمرك. يظل متاحًا طوال تسجيلك في مقرر غير مؤرشف، ولا يُستهلك بعد الربط.")}</p>
       {code ? (
