@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { requireLiveAccount } from "@/lib/live-account-middleware";
 import { questionIssues } from "./lesson-tools";
-import { assessmentOptions, batchReadyForPublication, buildActivityTitle, distributeQuestionCount, canDeleteQuestion, isRepeatedQuestion } from "./assessment";
+import { assessmentOptions, batchReadyForPublication, buildActivityTitle, distributeQuestionCount, canDeleteQuestion, canDeleteActivity, isRepeatedQuestion } from "./assessment";
 import { requireTeacherAccess } from "./teacher-access";
 
 async function assertTeacher(supabase: any, courseId: string) {
@@ -85,6 +85,29 @@ export const deleteQuestion = createServerFn({ method: "POST" })
     if (q.image_path && q.image_path.startsWith(`${q.course_id}/`) && !q.image_path.includes("..")) {
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
       await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
+    }
+    return { deleted: true };
+  });
+
+export const deleteActivity = createServerFn({ method: "POST" })
+  .middleware([requireLiveAccount])
+  .inputValidator((d: unknown) => z.object({ activityId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: a, error } = await context.supabase.from("activities").select("course_id, status").eq("id", data.activityId).single();
+    if (error || !a) throw new Error("النشاط غير موجود");
+    await assertTeacher(context.supabase, a.course_id);
+    if (!canDeleteActivity(a.status)) throw new Error("ألغِ نشر الدفعة قبل حذفها");
+    const { data: qs } = await context.supabase.from("questions").select("image_path").eq("activity_id", data.activityId);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error: deletionError } = await (context.supabase as any).rpc("delete_teacher_activity", { _activity_id: data.activityId });
+    if (deletionError) {
+      const text = String(deletionError.message ?? "");
+      throw new Error(text.includes("student attempts") ? "لا يمكن حذف دفعة حلّ منها طلاب" : text.includes("published") ? "ألغِ نشر الدفعة قبل حذفها" : "تعذر حذف الدفعة");
+    }
+    const paths = (qs ?? []).map(q => q.image_path).filter((p): p is string => !!p && p.startsWith(`${a.course_id}/`) && !p.includes(".."));
+    if (paths.length) {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      await supabaseAdmin.storage.from("question-images").remove(paths);
     }
     return { deleted: true };
   });
