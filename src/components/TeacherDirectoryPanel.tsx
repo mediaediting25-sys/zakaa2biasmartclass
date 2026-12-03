@@ -159,8 +159,34 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const [tabSel, setTabSel] = useState<"requests" | "profile" | "centers" | "groups" | null>(null);
+  const tab = tabSel ?? (requests.data?.length ? "requests" : "profile");
+  const tabs: { id: "requests" | "profile" | "centers" | "groups"; label: string }[] = [
+    { id: "requests", label: ar ? "طلبات الانضمام" : "Join requests" },
+    { id: "profile", label: ar ? "ملفي" : "My profile" },
+    { id: "centers", label: ar ? "السناتر" : "Centers" },
+    { id: "groups", label: ar ? "مجموعاتي ومواعيدي" : "My groups and schedule" },
+  ];
+  const show = (id: string) => (tab === id ? "" : "hidden");
   return (
-    <div className="mt-12 grid gap-6 lg:grid-cols-2">
+    <div className="mt-12">
+      <div role="tablist" className="mb-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTabSel(t.id)}
+            className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (tab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
+          >
+            {t.label}
+            {t.id === "requests" && !!requests.data?.length && <Badge className="ms-2">{requests.data.length}</Badge>}
+          </button>
+        ))}
+      </div>
+
+      <div className={show("requests")}>
       <section className="surface rounded-2xl p-5">
         <h2 className="flex items-center gap-2 font-display text-xl font-bold">
           <Inbox className="size-5 text-primary" /> {ar ? "طلبات الانضمام" : "Join requests"}
@@ -190,7 +216,9 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
           </div>
         )}
       </section>
+      </div>
 
+      <div className={show("profile")}>
       <form className="surface grid gap-3 rounded-2xl p-5" onSubmit={(e) => { e.preventDefault(); if (name.trim()) save.mutate(); }}>
         <h2 className="flex items-center gap-2 font-display text-xl font-bold">
           <Megaphone className="size-5 text-primary" /> {ar ? "ملفي في دليل المدرسين" : "My directory profile"}
@@ -226,8 +254,10 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
         </label>
         <Button type="submit" disabled={save.isPending || uploadPhoto.isPending}>{ar ? "حفظ" : "Save"}</Button>
       </form>
+      </div>
 
-      <section className="surface grid content-start gap-3 rounded-2xl p-5 lg:col-span-2">
+      <div className={show("centers")}>
+      <section className="surface grid content-start gap-3 rounded-2xl p-5">
         <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
         <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمنطقة والمحافظة يظهرون للجميع في صفحة «المدرسون» حتى بدون تسجيل دخول." : "Name, address, area and governorate are shown to everyone on the Teachers page, even signed out."}</p>
         {!listing.data ? (
@@ -273,8 +303,11 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
           </>
         )}
       </section>
+      </div>
 
-      {listing.data && <TeacherGroupsManager userId={userId} centers={(centers.data ?? []).map((c) => ({ id: c.id, name: c.name }))} />}
+      <div className={show("groups")}>
+        {listing.data ? <TeacherGroupsManager userId={userId} centers={(centers.data ?? []).map((c) => ({ id: c.id, name: c.name }))} /> : <p className="surface rounded-2xl p-5 text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا من تبويب «ملفي» ثم أضف مجموعاتك." : "Save your profile first from the “My profile” tab, then add your groups."}</p>}
+      </div>
     </div>
   );
 }
