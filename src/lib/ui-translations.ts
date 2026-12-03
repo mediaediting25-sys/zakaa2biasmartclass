@@ -474,7 +474,19 @@ const english: Record<string, string> = {
   "إعادة تفعيل": "Reactivate",
   "حذف الرسالة نهائيًا؟": "Delete this message permanently?",
   "لا توجد رسائل بعد": "No messages yet",
-  "صورة مرفقة برسالة الإدارة": "Image attached to an administration message"
+  "صورة مرفقة برسالة الإدارة": "Image attached to an administration message",
+  "خطة المنهج": "Curriculum plan",
+  "إخفاء خطة المنهج": "Hide curriculum plan",
+  "تعذر تحميل خطة المنهج": "Could not load the curriculum plan",
+  "لا توجد خطة منهج لهذا المقرر بعد.": "There is no curriculum plan for this course yet.",
+  "تم {0} من {1}": "{0} of {1} done",
+  "الموعد": "Date",
+  "لم يتم بعد": "Not yet",
+  "مراجعة الوحدة": "Unit review",
+  "الترم الأول": "Term 1",
+  "الترم الثاني": "Term 2",
+  "الوحدة / الدرس": "Unit / lesson",
+  "تم": "Done",
 };
 
 export function translateUi(locale: Locale, text: string, ...values: (string | number)[]) {
