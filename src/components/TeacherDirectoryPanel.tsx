@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "./TeacherPhoto";
+import { TeacherGroupsManager } from "./TeacherGroupsManager";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { GOVERNORATES, governorateLabel } from "@/lib/teacher-directory";
@@ -272,6 +273,8 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
           </>
         )}
       </section>
+
+      {listing.data && <TeacherGroupsManager userId={userId} centers={(centers.data ?? []).map((c) => ({ id: c.id, name: c.name }))} />}
     </div>
   );
 }
