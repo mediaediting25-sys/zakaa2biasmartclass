@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessmentOptions, assessmentSection, batchReadyForPublication, distributeQuestionCount, isRepeatedQuestion, canDeleteQuestion, isDuplicateQuestion, buildActivityTitle, displayActivityTitle } from "./assessment";
+import { assessmentOptions, assessmentSection, batchReadyForPublication, distributeQuestionCount, isRepeatedQuestion, canDeleteQuestion, isDuplicateQuestion, canDeleteActivity, buildActivityTitle, displayActivityTitle } from "./assessment";
 
 describe("teacher assessment rules", () => {
   it("accepts Arabic, English and both for question and homework generation", () => {
@@ -9,6 +9,10 @@ describe("teacher assessment rules", () => {
   it("allows deleting a question in any known status", () => {
     for (const status of ["draft", "approved", "rejected", "published"]) expect(canDeleteQuestion(status)).toBe(true);
     expect(canDeleteQuestion("unknown")).toBe(false);
+  });
+  it("only allows deleting a batch that is not published", () => {
+    for (const status of ["draft", "approved", "rejected"]) expect(canDeleteActivity(status)).toBe(true);
+    expect(canDeleteActivity("published")).toBe(false);
   });
   it("keeps a batch in review until all non-rejected questions are approved", () => {
     expect(batchReadyForPublication([{ status: "approved" }, { status: "draft" }], () => false)).toBe(false);
