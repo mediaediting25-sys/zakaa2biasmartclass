@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Inbox, Megaphone } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -18,7 +18,7 @@ import { publicCentersOptions, centerAreas, untyped } from "@/lib/center-catalog
 
 const MAX_CENTERS = 10;
 
-export function TeacherDirectoryPanel({ userId, courses }: { userId: string; courses: { id: string; title: string }[] }) {
+export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId: string; courses: { id: string; title: string }[]; coursesTab?: ReactNode }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
   const qc = useQueryClient();
@@ -159,9 +159,10 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const [tabSel, setTabSel] = useState<"requests" | "profile" | "centers" | "groups" | null>(null);
-  const tab = tabSel ?? (requests.data?.length ? "requests" : "profile");
-  const tabs: { id: "requests" | "profile" | "centers" | "groups"; label: string }[] = [
+  const [tabSel, setTabSel] = useState<"courses" | "requests" | "profile" | "centers" | "groups" | null>(null);
+  const tab = tabSel ?? (requests.data?.length ? "requests" : "courses");
+  const tabs: { id: "courses" | "requests" | "profile" | "centers" | "groups"; label: string }[] = [
+    { id: "courses", label: ar ? "مقرراتي" : "My courses" },
     { id: "requests", label: ar ? "طلبات الانضمام" : "Join requests" },
     { id: "profile", label: ar ? "ملفي" : "My profile" },
     { id: "centers", label: ar ? "السناتر" : "Centers" },
@@ -169,7 +170,7 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
   ];
   const show = (id: string) => (tab === id ? "" : "hidden");
   return (
-    <div className="mt-12">
+    <div className="mt-2">
       <div role="tablist" className="mb-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
         {tabs.map((t) => (
           <button
@@ -185,6 +186,8 @@ export function TeacherDirectoryPanel({ userId, courses }: { userId: string; cou
           </button>
         ))}
       </div>
+
+      <div className={show("courses")}>{coursesTab}</div>
 
       <div className={show("requests")}>
       <section className="surface rounded-2xl p-5">
