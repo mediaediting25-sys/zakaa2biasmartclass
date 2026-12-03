@@ -1,12 +1,13 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { Send, UserRound } from "lucide-react";
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { toast } from "sonner";
 
 import { SiteHeader } from "@/components/SiteHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { useRole, useRoles, useSession } from "@/hooks/useSession";
@@ -14,6 +15,8 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
+import { untyped } from "@/lib/center-catalog";
+import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
 import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 
 type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
@@ -60,6 +63,26 @@ function TeachersPage() {
   const [area, setArea] = useState<string | null>(areaParam ?? null);
   const [centerKey, setCenterKey] = useState<string | null>(centerParam ?? null);
 
+  const [nameQ, setNameQ] = useState("");
+  const [placeQ, setPlaceQ] = useState("");
+  const [days, setDays] = useState<number[]>([]);
+  const [fromHour, setFromHour] = useState<number | null>(null);
+  const [onlyFree, setOnlyFree] = useState(false);
+  const dName = useDeferredValue(nameQ.trim());
+  const dPlace = useDeferredValue(placeQ.trim());
+  const slotFilter = !!(dName || dPlace || days.length || fromHour !== null || onlyFree);
+  const search = useQuery({
+    queryKey: ["teacher-search", dName, dPlace, days, fromHour, onlyFree],
+    queryFn: async () => {
+      const { data, error } = await untyped.rpc("search_teachers", {
+        _name: dName || null, _place: dPlace || null, _days: days.length ? days : null, _from_hour: fromHour, _only_free: onlyFree,
+      });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as { teacher_id: string; centers: { id: string; name: string }[]; groups: TeacherGroup[] }[];
+    },
+  });
+  const found = new Map((search.data ?? []).map((t) => [t.teacher_id, t]));
+
   const listings = useQuery({
     queryKey: ["teacher-listings"],
     queryFn: async () => {
@@ -97,7 +120,7 @@ function TeachersPage() {
     },
   });
 
-  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey);
+  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey).filter((l) => !slotFilter || found.has(l.teacher_id));
   const areas = listAreas(centers.data ?? [], gov);
   const centerGroups = groupCenters(centers.data ?? [], gov, area);
   const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
@@ -142,6 +165,22 @@ function TeachersPage() {
           )}
         </div>
 
+        <div className="mt-4 grid gap-3 rounded-xl border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="h-9 w-48" maxLength={60} aria-label={ar ? "اسم المدرس" : "Teacher name"} placeholder={ar ? "اسم المدرس" : "Teacher name"} value={nameQ} onChange={(e) => setNameQ(e.target.value)} />
+            <Input className="h-9 w-56" maxLength={60} aria-label={ar ? "مكان أو سنتر" : "Place or center"} placeholder={ar ? "مكان أو سنتر أو منطقة" : "Place, center or area"} value={placeQ} onChange={(e) => setPlaceQ(e.target.value)} />
+            <select aria-label={ar ? "بعد الساعة" : "From hour"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={fromHour ?? ""} onChange={(e) => setFromHour(e.target.value === "" ? null : Number(e.target.value))}>
+              <option value="">{ar ? "أي وقت" : "Any time"}</option>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{ar ? `من ${hourText(h, true)} وبعده` : `From ${hourText(h, false)}`}</option>)}
+            </select>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />{ar ? "فيه أماكن فاضية" : "Has free seats"}</label>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={ar ? "الأيام" : "Days"}>
+            {WEEK_ORDER.map((d) => <Button key={d} type="button" size="sm" variant={days.includes(d) ? "default" : "outline"} aria-pressed={days.includes(d)} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, ar)}</Button>)}
+          </div>
+          {slotFilter && <div><Button type="button" size="sm" variant="ghost" onClick={() => { setNameQ(""); setPlaceQ(""); setDays([]); setFromHour(null); setOnlyFree(false); }}>{ar ? "مسح البحث" : "Clear search"}</Button></div>}
+        </div>
+
         {centerGroups.length > 0 && (
           <section className="mt-6">
             <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
@@ -163,7 +202,7 @@ function TeachersPage() {
             <p className="text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
           ) : shown.length === 0 ? (
             <p className="text-muted-foreground">
-              {mode || gov || area || centerKey
+              {mode || gov || area || centerKey || slotFilter
                 ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
                 : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
             </p>
@@ -197,6 +236,26 @@ function TeachersPage() {
                     ))}
                   </ul>
                 )}
+                {(() => {
+                  const gs = found.get(l.teacher_id)?.groups ?? [];
+                  if (!gs.length) return null;
+                  const sum = groupSummary(gs);
+                  const cName = (id: string | null) => found.get(l.teacher_id)?.centers.find((c) => c.id === id)?.name ?? "";
+                  return (
+                    <div className="mt-3 text-xs">
+                      <p className="font-semibold text-foreground">{ar ? `${sum.count} ${sum.count === 1 ? "مجموعة" : "مجموعات"} · ${sum.freeSeats} مكان فاضي` : `${sum.count} group(s) · ${sum.freeSeats} free seat(s)`}</p>
+                      <ul className="mt-1 space-y-1">
+                        {gs.map((g) => (
+                          <li key={g.id} className="rounded-md border border-border p-2">
+                            <span className="font-semibold text-foreground">{g.mode === "online" ? (ar ? "أونلاين" : "Online") : g.mode === "in_person" ? (ar ? "حضوري" : "In person") : cName(g.center_id) || (ar ? "سنتر" : "Center")}{g.label ? ` · ${g.label}` : ""}</span>
+                            <span className="block text-muted-foreground">{daysText(g.weekdays, ar)} · {hoursText(g.start_hour, g.end_hour, ar)}</span>
+                            <span className={seatState(g) === "full" ? "font-semibold text-destructive" : "font-semibold text-green-600"}>{seatState(g) === "full" ? (ar ? "مكتمل" : "Full") : ar ? `${g.seats_free} مكان فاضي من ${g.seats_total}` : `${g.seats_free} free of ${g.seats_total}`}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })()}
                 <div className="mt-auto pt-4">
                   {!user ? (
                     <Button asChild className="w-full"><Link to="/auth">{ar ? "سجّل الدخول لتقديم طلب" : "Sign in to request"}</Link></Button>
