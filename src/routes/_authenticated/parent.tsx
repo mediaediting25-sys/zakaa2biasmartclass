@@ -63,7 +63,7 @@ function ChildReport({ studentId }: { studentId: string }) {
       {linkCode.data && <p className="text-sm">{tr("رمز ربط الطالب")}: <b className="font-mono" dir="ltr">{linkCode.data}</b></p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4"><div className="text-sm text-muted-foreground">{tr("المقررات")}</div><div className="text-2xl font-bold">{data.courses.length}</div></Card>
-        <Card className="p-4"><div className="text-sm text-muted-foreground">{tr("الأنشطة المكتملة")}</div><div className="text-2xl font-bold">{data.attempts.length}</div></Card>
+        <Card className="p-4"><div className="text-sm text-muted-foreground">{tr("الأنشطة المكتملة")}</div><div className="text-2xl font-bold">{data.courses.reduce((n, c) => n + c.completed, 0)}</div></Card>
         <Card className="p-4"><div className="text-sm text-muted-foreground">{tr("متوسط الدرجات")}</div><div className="text-2xl font-bold">{avg === null ? "—" : `${avg}%`}</div></Card>
       </div>
 
