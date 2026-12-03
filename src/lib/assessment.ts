@@ -9,6 +9,9 @@ export const assessmentOptions = z.object({
 });
 export type AssessmentOptions = z.infer<typeof assessmentOptions>;
 
+/** A whole batch can only be deleted while it is not published to students. */
+export function canDeleteActivity(status: string) { return ["draft", "approved", "rejected"].includes(status); }
+
 export function canDeleteQuestion(status: string) { return ["draft", "approved", "rejected", "published"].includes(status); }
 
 export function normalizeQuestion(text: string) {
