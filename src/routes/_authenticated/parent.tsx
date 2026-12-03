@@ -34,7 +34,7 @@ type Report = {
 
 const pct = (v: number) => Math.round(Number(v) <= 1 ? Number(v) * 100 : Number(v));
 
-function ChildReport({ studentId }: { studentId: string }) {
+function ChildReport({ studentId, tab }: { studentId: string; tab: string }) {
   const { tr, locale, message } = useI18n();
   const linkCode = useQuery({ queryKey: ["child-link-code", studentId], queryFn: async () => {
     const { data, error } = await supabase.from("student_link_codes").select("code").eq("student_id", studentId).maybeSingle();
@@ -59,7 +59,8 @@ function ChildReport({ studentId }: { studentId: string }) {
     : null;
 
   return (
-    <div className="space-y-5">
+    <div>
+      <div className={tab === "overview" ? "space-y-5" : "hidden"}>
       {linkCode.data && <p className="text-sm">{tr("رمز ربط الطالب")}: <b className="font-mono" dir="ltr">{linkCode.data}</b></p>}
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4"><div className="text-sm text-muted-foreground">{tr("المقررات")}</div><div className="text-2xl font-bold">{data.courses.length}</div></Card>
@@ -83,8 +84,9 @@ function ChildReport({ studentId }: { studentId: string }) {
           })}
         </ul>
       </section>
+      </div>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className={tab === "strengths" ? "grid gap-4 md:grid-cols-2" : "hidden"}>
         <section>
           <h3 className="mb-2 font-semibold">{tr("نقاط القوة")}</h3>
           {!strong.length ? <p className="text-sm text-muted-foreground">{tr("لا توجد بيانات كافية بعد.")}</p> : (
@@ -99,7 +101,7 @@ function ChildReport({ studentId }: { studentId: string }) {
         </section>
       </div>
 
-      <section>
+      <section className={tab === "results" ? "" : "hidden"}>
         <h3 className="mb-2 font-semibold">{tr("آخر النتائج")}</h3>
         {!data.attempts.length && <p className="text-sm text-muted-foreground">{tr("لا توجد محاولات مسلّمة بعد.")}</p>}
         <ul className="divide-y text-sm">
@@ -127,6 +129,7 @@ function ParentHome() {
   const qc = useQueryClient();
   const [code, setCode] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const [tabSel, setTabSel] = useState("overview");
   const { data: children = [] } = useQuery({
     queryKey: ["my-children"],
     queryFn: async () => {
@@ -152,33 +155,51 @@ function ParentHome() {
   });
 
   const active = selected ?? children[0]?.student_id ?? null;
+  const tabs: [string, string][] = children.length
+    ? [["overview", tr("نظرة عامة")], ["strengths", `${tr("نقاط القوة")} / ${tr("تحتاج إلى دعم")}`], ["results", tr("آخر النتائج")], ["link", tr("ربط ابن جديد")]]
+    : [["link", tr("ربط ابن جديد")]];
+  const tab = tabs.some(([id]) => id === tabSel) ? tabSel : "link";
 
   return (
     <AppShell title={tr("لوحة ولي الأمر")} homeTo="/parent">
       <AdminMessagesInbox audience="parents" />
-      <Card className="mb-6 p-5">
-        <h2 className="mb-1 font-semibold">{tr("ربط ابن جديد")}</h2>
-        <p className="mb-3 text-sm text-muted-foreground">{tr("اطلب من ابنك رمز الربط من لوحة الطالب الخاصة به.")}</p>
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) link.mutate(); }}>
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز الربط (12 خانة)")} maxLength={12} />
-          <Button type="submit" disabled={link.isPending}>{tr("ربط")}</Button>
-        </form>
-      </Card>
-
       {!children.length ? (
-        <p className="text-muted-foreground">{tr("لا يوجد أبناء مرتبطون بحسابك بعد.")}</p>
+        <p className="mb-4 text-muted-foreground">{tr("لا يوجد أبناء مرتبطون بحسابك بعد.")}</p>
       ) : (
-        <>
-          <div className="mb-4 flex flex-wrap gap-2">
-            {children.map((c) => (
-              <Button key={c.student_id} variant={c.student_id === active ? "default" : "outline"} onClick={() => setSelected(c.student_id)}>
-                {c.full_name || c.email}
-              </Button>
-            ))}
-          </div>
-          {active && <Card className="p-5"><ChildReport studentId={active} /></Card>}
-        </>
+        <div className="mb-4 flex flex-wrap gap-2">
+          {children.map((c) => (
+            <Button key={c.student_id} variant={c.student_id === active ? "default" : "outline"} onClick={() => setSelected(c.student_id)}>
+              {c.full_name || c.email}
+            </Button>
+          ))}
+        </div>
       )}
+
+      <div role="tablist" className="mb-6 mt-2 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTabSel(id)}
+            className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (tab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {active && children.length > 0 && (
+        <div className={tab === "link" ? "hidden" : ""}>
+          <Card className="p-5"><ChildReport studentId={active} tab={tab} /></Card>
+        </div>
+      )}
+
+      <div className={tab === "link" ? "" : "hidden"}>
+        <Card className="p-5">
+          <h2 className="mb-1 font-semibold">{tr("ربط ابن جديد")}</h2>
+          <p className="mb-3 text-sm text-muted-foreground">{tr("اطلب من ابنك رمز الربط من لوحة الطالب الخاصة به.")}</p>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (code.trim()) link.mutate(); }}>
+            <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز الربط (12 خانة)")} maxLength={12} />
+            <Button type="submit" disabled={link.isPending}>{tr("ربط")}</Button>
+          </form>
+        </Card>
+      </div>
     </AppShell>
   );
 }
