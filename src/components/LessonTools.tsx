@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, Presentation, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Presentation, Trash2, X } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
@@ -273,6 +273,15 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
     onSuccess: refresh,
     onError: (e: Error) => toast.error(message(e.message)),
   });
+  const remove = useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await supabase.from("lesson_presentations").delete().eq("id", id).neq("status", "published").select("id");
+      if (error) throw error;
+      if (!data?.length) throw new Error("not deleted");
+    },
+    onSuccess: () => { toast.success(tr("تم حذف العرض")); refresh(); },
+    onError: () => toast.error(tr("تعذر حذف العرض. ألغِ نشره أولًا")),
+  });
   const mine = presentations.filter(p => p.lesson_id === lessonId && (mode === "history" ? p.status === "published" || !!p.published_at : mode === "review" ? p.status !== "published" && !p.published_at : false));
   if (mode !== "generation" && !mine.length) return null;
 
@@ -296,6 +305,7 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
           <span className="min-w-0 flex-1 truncate">{p.title}</span>
           <Badge variant={p.status === "published" ? "default" : "secondary"}>{p.status === "published" ? tr("منشور") : tr("يحتاج مراجعة")}</Badge>
           <Button size="sm" variant="outline" onClick={() => setShow(p)}>{tr("عرض")}</Button>
+          {p.status !== "published" && <Button size="icon" variant="outline" title={tr("حذف العرض")} aria-label={tr("حذف العرض")} disabled={remove.isPending} onClick={() => { if (window.confirm(tr("هل تريد حذف هذا العرض نهائيًا؟"))) remove.mutate(p.id); }}><Trash2 className="size-4" /></Button>}
           <Button size="sm" onClick={() => setStatus.mutate({ id: p.id, status: p.status === "published" ? "draft" : "published" })}>
             {p.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}
           </Button>
