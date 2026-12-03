@@ -77,190 +77,198 @@ function TeacherHome() {
       {user && role.data === "teacher" && <TeacherSubscription userId={user.id} />}
       {user && role.data === "teacher" && <ParentModeCard />}
       {user && <AdminMessagesInbox audience="teachers" />}
-      <form
-        className="surface mb-8 grid gap-3 rounded-2xl p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (title.trim() && user) create.mutate();
-        }}
-      >
-        <Input placeholder={tr("اسم المقرر")} value={title} onChange={(e) => setTitle(e.target.value)} required />
-        <Input placeholder={tr("المادة")} value={subject} onChange={(e) => setSubject(e.target.value)} />
-        <Input placeholder={tr("الصف")} value={grade} onChange={(e) => setGrade(e.target.value)} />
-        <Button type="submit" disabled={create.isPending}>
-          <Plus className="size-4" /> {tr("مقرر جديد")}
-        </Button>
-      </form>
+      {user && (
+        <TeacherDirectoryPanel
+          userId={user.id}
+          courses={courses.data ?? []}
+          coursesTab={
+            <>
+              <form
+                className="surface mb-8 grid gap-3 rounded-2xl p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (title.trim() && user) create.mutate();
+                }}
+              >
+                <Input placeholder={tr("اسم المقرر")} value={title} onChange={(e) => setTitle(e.target.value)} required />
+                <Input placeholder={tr("المادة")} value={subject} onChange={(e) => setSubject(e.target.value)} />
+                <Input placeholder={tr("الصف")} value={grade} onChange={(e) => setGrade(e.target.value)} />
+                <Button type="submit" disabled={create.isPending}>
+                  <Plus className="size-4" /> {tr("مقرر جديد")}
+                </Button>
+              </form>
 
-      <div className="mb-8 grid gap-3 sm:grid-cols-3">
-        <div className="surface flex items-center gap-3 rounded-2xl p-4">
-          <BookOpen className="size-6 shrink-0 text-primary" />
-          <div>
-            <div className="text-2xl font-bold">{dashReady ? groups.length : "—"}</div>
-            <div className="text-sm text-muted-foreground">{tr("مجموعات (مقررات)")}</div>
-          </div>
-        </div>
-        <div className="surface flex items-center gap-3 rounded-2xl p-4">
-          <Users className="size-6 shrink-0 text-primary" />
-          <div>
-            <div className="text-2xl font-bold">{dashReady ? totalStudents : "—"}</div>
-            <div className="text-sm text-muted-foreground">{tr("إجمالي الطلاب")}</div>
-          </div>
-        </div>
-        <div className="surface flex items-center gap-3 rounded-2xl p-4">
-          <TrendingUp className="size-6 shrink-0 text-primary" />
-          <div>
-            <div className="text-2xl font-bold">{dashReady && avgProgress !== null ? `${avgProgress}%` : "—"}</div>
-            <div className="text-sm text-muted-foreground">{tr("متوسط النتائج")}</div>
-          </div>
-        </div>
-      </div>
-
-      {dashboard.isLoading ? (
-        <p className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>
-      ) : dashboard.isError ? (
-        <p className="text-muted-foreground">{tr("تعذر تحميل بيانات الطلاب.")}</p>
-      ) : groups.length === 0 ? (
-        <p className="text-muted-foreground">{tr("لا توجد مقررات بعد. أنشئ أول مقرر بالأعلى.")}</p>
-      ) : (
-        <div className="space-y-4">
-          {groups.map((g, index) => {
-            const rows = students.filter((s) => s.courseId === g.id);
-            const groupPercents = rows.filter((r) => r.percentage !== null).map((r) => r.percentage as number);
-            const groupAvg = groupPercents.length
-              ? Math.round(groupPercents.reduce((a, b) => a + b, 0) / groupPercents.length)
-              : null;
-            const isOpen = openMap[g.id] ?? index === 0;
-            return (
-              <section key={g.id} className="surface overflow-hidden rounded-2xl">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <BookOpen className="size-5 shrink-0 text-primary" />
-                      <Link
-                        to="/course/$courseId"
-                        params={{ courseId: g.id }}
-                        className="font-display text-lg font-bold underline-offset-4 hover:underline"
-                      >
-                        {g.title}
-                      </Link>
-                      <Badge variant={g.status === "published" ? "default" : "secondary"}>
-                        {g.status === "published" ? tr("منشور") : tr("مسودة")}
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {[g.subject, g.grade_level].filter(Boolean).join(" · ") || "—"}
-                      {" · "}
-                      {tr("{0} طالب", rows.length)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {groupAvg !== null && (
-                      <div className="hidden text-center sm:block">
-                        <div className="h-2 w-28 overflow-hidden rounded-full bg-muted">
-                          <div className="h-full rounded-full bg-primary" style={{ width: `${groupAvg}%` }} />
-                        </div>
-                        <span className="text-xs text-muted-foreground">
-                          {tr("متوسط نتائج المجموعة {0}%", groupAvg)}
-                        </span>
-                      </div>
-                    )}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setOpenMap((m) => ({ ...m, [g.id]: !isOpen }))}
-                    >
-                      {isOpen ? (
-                        <>
-                          <ChevronUp className="size-4" /> {tr("إخفاء التفاصيل")}
-                        </>
-                      ) : (
-                        <>
-                          <ChevronDown className="size-4" /> {tr("عرض التفاصيل")}
-                        </>
-                      )}
-                    </Button>
+              <div className="mb-8 grid gap-3 sm:grid-cols-3">
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <BookOpen className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady ? groups.length : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("مجموعات (مقررات)")}</div>
                   </div>
                 </div>
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <Users className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady ? totalStudents : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("إجمالي الطلاب")}</div>
+                  </div>
+                </div>
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <TrendingUp className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady && avgProgress !== null ? `${avgProgress}%` : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("متوسط النتائج")}</div>
+                  </div>
+                </div>
+              </div>
 
-                {isOpen && (
-                  rows.length === 0 ? (
-                    <p className="border-t border-border p-5 text-sm text-muted-foreground">
-                      {tr("لا يوجد طلاب مسجلون بعد في هذه المجموعة.")}
-                    </p>
-                  ) : (
-                    <div className="overflow-x-auto border-t border-border">
-                      <table className="w-full min-w-[640px] text-sm">
-                        <thead>
-                          <tr className="text-start text-muted-foreground">
-                            <th className="p-3 text-start font-medium">{tr("الطالب")}</th>
-                            <th className="p-3 text-start font-medium">{tr("التقدم")}</th>
-                            <th className="p-3 text-start font-medium">{tr("النسبة")}</th>
-                            <th className="p-3 text-start font-medium">{tr("الحالة")}</th>
-                            <th className="p-3 text-start font-medium">{tr("التقرير")}</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rows.map((s) => (
-                            <tr key={`${s.courseId}-${s.studentId}`} className="border-t border-border/50">
-                              <td className="p-3">
-                                <div className="font-medium">{s.name === "طالب" ? tr("طالب") : s.name}</div>
-                                {s.email && <div className="text-xs text-muted-foreground">{s.email}</div>}
-                              </td>
-                              <td className="p-3">
-                                <div className="flex items-center gap-2">
-                                  <div className="h-2 w-20 overflow-hidden rounded-full bg-muted">
-                                    <div
-                                      className="h-full rounded-full bg-primary"
-                                      style={{ width: `${s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0}%` }}
-                                    />
-                                  </div>
-                                  <span>
-                                    {s.completed}/{s.total} {tr("نشاط")}
-                                  </span>
+              {dashboard.isLoading ? (
+                <p className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>
+              ) : dashboard.isError ? (
+                <p className="text-muted-foreground">{tr("تعذر تحميل بيانات الطلاب.")}</p>
+              ) : groups.length === 0 ? (
+                <p className="text-muted-foreground">{tr("لا توجد مقررات بعد. أنشئ أول مقرر بالأعلى.")}</p>
+              ) : (
+                <div className="space-y-4">
+                  {groups.map((g, index) => {
+                    const rows = students.filter((s) => s.courseId === g.id);
+                    const groupPercents = rows.filter((r) => r.percentage !== null).map((r) => r.percentage as number);
+                    const groupAvg = groupPercents.length
+                      ? Math.round(groupPercents.reduce((a, b) => a + b, 0) / groupPercents.length)
+                      : null;
+                    const isOpen = openMap[g.id] ?? index === 0;
+                    return (
+                      <section key={g.id} className="surface overflow-hidden rounded-2xl">
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <BookOpen className="size-5 shrink-0 text-primary" />
+                              <Link
+                                to="/course/$courseId"
+                                params={{ courseId: g.id }}
+                                className="font-display text-lg font-bold underline-offset-4 hover:underline"
+                              >
+                                {g.title}
+                              </Link>
+                              <Badge variant={g.status === "published" ? "default" : "secondary"}>
+                                {g.status === "published" ? tr("منشور") : tr("مسودة")}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {[g.subject, g.grade_level].filter(Boolean).join(" · ") || "—"}
+                              {" · "}
+                              {tr("{0} طالب", rows.length)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {groupAvg !== null && (
+                              <div className="hidden text-center sm:block">
+                                <div className="h-2 w-28 overflow-hidden rounded-full bg-muted">
+                                  <div className="h-full rounded-full bg-primary" style={{ width: `${groupAvg}%` }} />
                                 </div>
-                              </td>
-                              <td className="p-3">{s.percentage !== null ? `${s.percentage}%` : "—"}</td>
-                              <td className="p-3">
-                                <Badge
-                                  variant={
-                                    s.status === "completed"
-                                      ? "default"
-                                      : s.status === "in_progress"
-                                        ? "secondary"
-                                        : "outline"
-                                  }
-                                >
-                                  {s.status === "completed"
-                                    ? tr("أكمل كل الأنشطة")
-                                    : s.status === "in_progress"
-                                      ? tr("قيد التقدم")
-                                      : tr("لم يبدأ")}
-                                </Badge>
-                              </td>
-                              <td className="p-3">
-                                <Link
-                                  to="/course/$courseId"
-                                  params={{ courseId: s.courseId }}
-                                  className="text-primary underline-offset-4 hover:underline"
-                                >
-                                  {tr("عرض التقرير")}
-                                </Link>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
+                                <span className="text-xs text-muted-foreground">
+                                  {tr("متوسط نتائج المجموعة {0}%", groupAvg)}
+                                </span>
+                              </div>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setOpenMap((m) => ({ ...m, [g.id]: !isOpen }))}
+                            >
+                              {isOpen ? (
+                                <>
+                                  <ChevronUp className="size-4" /> {tr("إخفاء التفاصيل")}
+                                </>
+                              ) : (
+                                <>
+                                  <ChevronDown className="size-4" /> {tr("عرض التفاصيل")}
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </div>
 
-      {user && <TeacherDirectoryPanel userId={user.id} courses={courses.data ?? []} />}
+                        {isOpen && (
+                          rows.length === 0 ? (
+                            <p className="border-t border-border p-5 text-sm text-muted-foreground">
+                              {tr("لا يوجد طلاب مسجلون بعد في هذه المجموعة.")}
+                            </p>
+                          ) : (
+                            <div className="overflow-x-auto border-t border-border">
+                              <table className="w-full min-w-[640px] text-sm">
+                                <thead>
+                                  <tr className="text-start text-muted-foreground">
+                                    <th className="p-3 text-start font-medium">{tr("الطالب")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("التقدم")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("النسبة")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("الحالة")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("التقرير")}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {rows.map((s) => (
+                                    <tr key={`${s.courseId}-${s.studentId}`} className="border-t border-border/50">
+                                      <td className="p-3">
+                                        <div className="font-medium">{s.name === "طالب" ? tr("طالب") : s.name}</div>
+                                        {s.email && <div className="text-xs text-muted-foreground">{s.email}</div>}
+                                      </td>
+                                      <td className="p-3">
+                                        <div className="flex items-center gap-2">
+                                          <div className="h-2 w-20 overflow-hidden rounded-full bg-muted">
+                                            <div
+                                              className="h-full rounded-full bg-primary"
+                                              style={{ width: `${s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0}%` }}
+                                            />
+                                          </div>
+                                          <span>
+                                            {s.completed}/{s.total} {tr("نشاط")}
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td className="p-3">{s.percentage !== null ? `${s.percentage}%` : "—"}</td>
+                                      <td className="p-3">
+                                        <Badge
+                                          variant={
+                                            s.status === "completed"
+                                              ? "default"
+                                              : s.status === "in_progress"
+                                                ? "secondary"
+                                                : "outline"
+                                          }
+                                        >
+                                          {s.status === "completed"
+                                            ? tr("أكمل كل الأنشطة")
+                                            : s.status === "in_progress"
+                                              ? tr("قيد التقدم")
+                                              : tr("لم يبدأ")}
+                                        </Badge>
+                                      </td>
+                                      <td className="p-3">
+                                        <Link
+                                          to="/course/$courseId"
+                                          params={{ courseId: s.courseId }}
+                                          className="text-primary underline-offset-4 hover:underline"
+                                        >
+                                          {tr("عرض التقرير")}
+                                        </Link>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          }
+        />
+      )}
     </AppShell>
   );
 }
