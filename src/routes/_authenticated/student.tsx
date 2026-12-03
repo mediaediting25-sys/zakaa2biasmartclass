@@ -58,8 +58,8 @@ function CourseActivities({ courseId }: { courseId: string }) {
         <ul className="space-y-2">
           {current.map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-3">
-              <span>{displayActivityTitle(a.title)}{granted.has(a.id) && <span className="ms-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">{tr("متاح للإعادة")}</span>}</span>
-              <Button asChild size="sm">
+              <span className="min-w-0 flex-1 break-words">{displayActivityTitle(a.title)}{granted.has(a.id) && <span className="ms-2 rounded-full bg-primary/15 px-2 py-0.5 text-xs text-primary">{tr("متاح للإعادة")}</span>}</span>
+              <Button asChild size="sm" className="shrink-0">
                 <Link to="/play/$activityId" params={{ activityId: a.id }}>{tr("ابدأ")}</Link>
               </Button>
             </li>
@@ -80,14 +80,14 @@ function CourseActivities({ courseId }: { courseId: string }) {
                 const retake = granted.has(a.id);
                 return (
                   <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
-                    <span>
-                      {displayActivityTitle(a.title)}
-                      <span className="ms-2 text-xs text-muted-foreground">{at.score} / {at.max_score} · {new Date(at.submitted_at!).toLocaleDateString(locale)}</span>
-                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="break-words">{displayActivityTitle(a.title)}</div>
+                      <div className="mt-0.5 text-xs text-muted-foreground"><span dir="ltr">{at.score} / {at.max_score}</span> · {new Date(at.submitted_at!).toLocaleDateString(locale)}</div>
+                    </div>
                     {retake ? (
                       <Button asChild size="sm"><Link to="/play/$activityId" params={{ activityId: a.id }}>{tr("ابدأ")}</Link></Button>
                     ) : (
-                      <span className="rounded-full bg-muted px-3 py-1 text-xs">{tr("تم الانتهاء ✓")}</span>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-3 py-1 text-xs">{tr("تم الانتهاء ✓")}</span>
                     )}
                   </li>
                 );
@@ -148,7 +148,7 @@ function StudentHome() {
         </form>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4">
         {courses.map((c: any) => (
           <Card key={c.id} className="p-5">
             <h3 className="mb-1 text-lg font-semibold">{c.title}</h3>
