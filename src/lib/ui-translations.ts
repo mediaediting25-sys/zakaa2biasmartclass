@@ -1,495 +1,365 @@
-import type { Locale } from "./i18n";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { Send, UserRound } from "lucide-react";
+import { useDeferredValue, useState } from "react";
+import { toast } from "sonner";
 
-const english: Record<string, string> = {
-  "الكتاب الحي": "Living book",
-  "تجربة حيّة": "Live experiment",
-  "مراحل التجربة": "Experiment stages",
-  "عناصر ظاهرة": "Revealed items",
-  "مراحل مكتشفة": "Explored stages",
-  "عناصر المشهد": "Scene items",
-  "أطلق التجربة": "Run experiment",
-  "ملاحظات المستكشف": "Explorer notes",
-  "توقّع قبل أن تجرّب": "Predict before trying",
-  "ارفع هنا": "Lift here",
-  "ارفع الورقة لترى الإجابة": "Lift the note to see the answer",
-  "بعد أن تسجّل توقعك": "After making your prediction",
-  "جرّب بنفسك": "Try it yourself",
-  "جرّب": "Try",
-  "اقلب البطاقة": "Flip card",
-  "عرفتها ✓": "I know it ✓",
-  "اخلط البطاقات": "Shuffle cards",
-  "الفراغ {0}": "Blank {0}",
-  "السؤال {0}": "Question {0}",
-  "تمارين الدرس": "Lesson exercises",
-  "جرّبها في التجربة": "Try it in the experiment",
-  "كلمات الدرس": "Lesson vocabulary",
-  "العب واختبر نفسك": "Play and test yourself",
-  "إجابات صحيحة": "Correct answers",
-  "قائمة الأقسام": "Sections",
-  "تبديل الوضع الفاتح والداكن": "Toggle light and dark mode",
-  "ملء الشاشة": "Fullscreen",
-  "إدارة المواد الدراسية": "Subject management",
-  "إضافة مادة": "Add subject",
-  "تعديل المادة": "Edit subject",
-  "أسماء المواد بالعربية والإنجليزية": "Subject names in Arabic and English",
-  "ترتيب العرض": "Display order",
-  "حفظ المادة": "Save subject",
-  "تم حفظ المادة": "Subject saved",
-  "تعذر تحميل المواد": "Unable to load subjects",
-  "تعذر حفظ المادة؛ تحقق من الصلاحية وعدم تكرار الاسم": "Unable to save the subject. Check your permission and use a unique name.",
-  "ظاهرة": "Visible",
-  "مخفية": "Hidden",
-  "إخفاء": "Hide",
-  "إظهار": "Show",
-  "إخفاء هذه المادة من القائمة العامة؟": "Hide this subject from the public catalog?",
-  "إخفاء المادة يزيلها من القائمة العامة دون حذف مقررات المعلمين أو بيانات الطلاب.": "Hiding a subject removes it from the public catalog without deleting teacher courses or student data.",
-  "طرق الاشتراك": "Subscription methods",
-  "التواصل عبر واتساب": "Contact via WhatsApp",
-  "الدفع عبر إنستاباي": "Pay via InstaPay",
-  "الدفع عبر فودافون كاش": "Pay via Vodafone Cash",
-  "أرغب في الاشتراك في باقة": "I would like to subscribe to the plan",
-  "فتح واتساب": "Open WhatsApp",
-  "نسخ بيانات التحويل": "Copy transfer details",
-  "تم النسخ": "Copied",
-  "تعذر النسخ": "Unable to copy",
-  "إرسال إثبات التحويل عبر واتساب": "Send transfer receipt via WhatsApp",
-  "بيانات هذه الوسيلة غير متاحة حاليًا؛ لا تُرسل أي تحويل قبل تأكيد بيانات الاستلام.": "Receiving details are not available yet. Do not transfer money before confirming the receiving details.",
-  "تفعيل الاشتراك بعد مراجعة التحويل من الإدارة. أرسل إثبات التحويل وبيانات حسابك عبر واتساب.": "Your subscription is activated after the administrator reviews your transfer. Send your receipt and account details via WhatsApp.",
-  "دورة الاشتراك": "Subscription cycle",
-  "نهاية المدة المتوقعة": "Expected period end",
-  "شهر كامل": "One calendar month",
-  "سنة كاملة — بسعر عشرة أشهر": "One full year — priced at ten months",
-  "تجربة مجانية — 30 يومًا": "Free trial — 30 days",
-  "انتهت مدة التجربة أو الاشتراك. يمكنك قراءة مقرراتك وتقاريرك، وطلب التجديد لاستئناف الإنشاء والتوليد والنشر.": "Your trial or subscription has ended. You can read your courses and reports, and request renewal to resume creating, generating and publishing.",
-  "مدة سارية": "Active period",
-  "انتهت المدة": "Period expired",
-  "مدة قادمة": "Upcoming period",
-  "لم تُحدد مدة بعد": "No period set yet",
-  "نهاية المدد المسجلة": "End of recorded periods",
-  "سجل المدَد": "Period history",
-  "مدة مجانية": "Complimentary period",
-  "اشتراك يدوي": "Manual subscription",
-  "إضافة مدة": "Add period",
-  "طلبات التجديد": "Renewal requests",
-  "لا توجد طلبات تجديد معلقة": "No pending renewal requests",
-  "رفض طلب التجديد؟": "Reject this renewal request?",
-  "الباقة": "Plan",
-  "نوع المدة": "Period type",
-  "عدد الأيام": "Number of days",
-  "سبب الإضافة": "Reason",
-  "حفظ المدة": "Save period",
-  "تعذر حفظ المدة": "Unable to save period",
-  "تعذر تحميل الاشتراكات": "Unable to load subscriptions",
-  "اشتراكي": "My subscription",
-  "نهاية المدة": "Period ends",
-  "طلب تجديد الاشتراك": "Request renewal",
-  "طلب التجديد قيد المراجعة": "Renewal request under review",
-  "تم إرسال طلب التجديد": "Renewal request sent",
-  "تعذر إرسال طلب التجديد": "Unable to send renewal request",
-  "لم يُقبل طلب التجديد السابق": "The previous renewal request was not accepted",
-  "الإدارة العامة": "General administration",
-  "تم الحفظ": "Saved",
-  "تعذر الحفظ": "Unable to save",
-  "تعذر تحميل المحتوى": "Unable to load content",
-  "الاسم بالعربية": "Arabic name",
-  "الاسم بالإنجليزية": "English name",
-  "مميزات الباقة بالعربية": "Plan features in Arabic",
-  "مميزات الباقة بالإنجليزية": "Plan features in English",
-  "حفظ الباقة": "Save plan",
-  "إعلان المنصة بالعربية": "Platform announcement in Arabic",
-  "إعلان المنصة بالإنجليزية": "Platform announcement in English",
-  "حفظ الإعلان": "Save announcement",
-  "حفظ النصوص": "Save text",
-  "شعار الصفحة الرئيسية بالعربية": "Homepage tagline (Arabic)",
-  "شعار الصفحة الرئيسية بالإنجليزية": "Homepage tagline (English)",
-  "وصف الصفحة الرئيسية بالعربية": "Homepage description (Arabic)",
-  "وصف الصفحة الرئيسية بالإنجليزية": "Homepage description (English)",
-  "اترك الحقل فارغًا لعرض النص الافتراضي": "Leave empty to show the default text",
-  "خبر جديد": "New article",
-  "العنوان بالعربية": "Arabic title",
-  "العنوان بالإنجليزية": "English title",
-  "النص بالعربية": "Arabic text",
-  "النص بالإنجليزية": "English text",
-  "التصنيف": "Category",
-  "أخبار التعليم": "Education news",
-  "تحديثات المنصة": "Platform updates",
-  "حفظ الخبر": "Save article",
-  "إلغاء": "Cancel",
-  "تعديل": "Edit",
-  "حذف": "Delete",
-  "حذف الخبر نهائيًا؟": "Permanently delete this article?",
-  "لا توجد أخبار بعد": "No articles yet",
-  "الأخبار والتحديثات": "News and updates",
-  "لا توجد أخبار منشورة حاليًا": "No published articles yet",
-  "الأخبار": "News",
+import { SiteHeader } from "@/components/SiteHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { supabase } from "@/integrations/supabase/client";
+import { useRole, useRoles, useSession } from "@/hooks/useSession";
+import { useI18n } from "@/lib/i18n";
+import { TeacherPhoto } from "@/components/TeacherPhoto";
+import { subjectLabel } from "@/lib/subjects";
+import { publicSubjectsOptions } from "@/lib/subject-catalog";
+import { untyped } from "@/lib/center-catalog";
+import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
+import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 
-  "الأقسام الإدارية": "Administrative sections",
-  "إدارة المستخدمين والحظر": "User management and blocking",
-  "إدارة أدوار المستخدمين": "User role management",
-  "إدارة الأسعار والباقات": "Pricing and plans management",
-  "إدارة الأخبار والتحديثات": "News and updates management",
-  "إدارة النصوص والإعدادات": "Text and settings management",
-  "إدارة الاشتراكات والمدد المجانية": "Subscriptions and free periods management",
-  "تأكيد تغيير القسم الإداري لهذا المدير؟": "Change this administrator's section permission?",
-  "تعذر حفظ الأقسام الإدارية": "Unable to save administrative permissions",
-  "لم يُمنح حسابك صلاحية إدارة المستخدمين أو الأدوار": "Your account has not been granted user or role management permission",
-  "تعذر تحميل الصلاحيات": "Unable to load permissions",
-  "هذه الأقسام قيد التجهيز": "These sections are being prepared",
-  "إدارة المنصة": "Platform administration",
-  "مالك المنصة": "Platform owner",
-  "المستخدمون": "Users",
-  "مديرو المنصة": "Administrators",
-  "محظور": "Blocked",
-  "حظر": "Block",
-  "إلغاء الحظر": "Unblock",
-  "تأكيد حظر هذا المستخدم وإخراجه من المنصة؟": "Block this user and sign them out of the platform?",
-  "تأكيد إلغاء حظر هذا المستخدم؟": "Unblock this user?",
-  "تم حظر المستخدم وإخراجه من المنصة": "User blocked and signed out of the platform",
-  "تم إلغاء حظر المستخدم": "User unblocked",
-  "تعذر تغيير حالة الحظر": "Unable to change the blocking status",
-  "هذا الحساب محظور": "This account is blocked",
-  "تم إيقاف وصولك إلى المنصة. تواصل مع إدارة المنصة إذا كنت تعتقد أن ذلك خطأ.": "Your access to the platform has been suspended. Contact platform administration if you believe this is a mistake.",
-  "تسجيل الخروج": "Sign out",
-  "البحث بالاسم أو البريد": "Search by name or email",
-  "الصلاحية": "Role",
-  "مستخدم": "User",
-  "تم حفظ الصلاحيات": "Permissions saved",
-  "تأكيد تغيير صلاحيات هذا المستخدم؟": "Confirm changing this user's roles?",
-  "هذه الصفحة متاحة لمديري المنصة فقط": "This page is only available to platform administrators",
-  "تعذر تغيير الصلاحية؛ تحقق من صلاحياتك واحتفاظ المستخدم بدور واحد على الأقل": "Unable to change role. Check your permissions and keep at least one role for the user",
-  "لا توجد نتائج": "No results",
-  "لغة التوليد": "Generation language",
-  "العربية والإنجليزية — العدد لكل لغة": "Arabic & English — count per language",
-  "حذف السؤال المرفوض": "Delete rejected question",
-  "توليد صورة للسؤال": "Generate question image",
-  "توليد صورة أخرى": "Generate another image",
-  "إزالة الصورة": "Remove image",
-  "صورة توضيحية للسؤال": "Question illustration",
-  "تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال": "Question image updated — review it, then approve the question",
-  "هل تريد حذف السؤال المرفوض نهائيًا؟": "Permanently delete this rejected question?",
-  "حذف السؤال": "Delete question",
-  "هذا السؤال منشور للطلاب. هل تريد حذفه نهائيًا مع صورته؟": "This question is published to students. Permanently delete it with its image?",
-  "هل تريد حذف هذا السؤال نهائيًا مع صورته؟": "Permanently delete this question with its image?",
-  "لا يمكن حذف سؤال أجاب عنه طلاب": "A question that students have answered cannot be deleted",
-  "تعذر حذف السؤال": "Unable to delete the question",
-  "حذف الدفعة": "Delete batch",
-  "هل تريد حذف هذه الدفعة نهائيًا مع {0} سؤال؟": "Permanently delete this batch with its {0} questions?",
-  "تم حذف الدفعة": "Batch deleted",
-  "ألغِ نشر الدفعة قبل حذفها": "Unpublish the batch before deleting it",
-  "لا يمكن حذف دفعة حلّ منها طلاب": "A batch that students have attempted cannot be deleted",
-  "تعذر حذف الدفعة": "Unable to delete the batch",
-  "النشاط غير موجود": "Activity not found",
-  "حذف العرض": "Delete presentation",
-  "هل تريد حذف هذا العرض نهائيًا؟": "Permanently delete this presentation?",
-  "تم حذف العرض": "Presentation deleted",
-  "تعذر حذف العرض. ألغِ نشره أولًا": "Unable to delete the presentation. Unpublish it first",
-  "تعذر حذف السؤال المرفوض": "Unable to delete the rejected question",
-  "أعطِ هذا الرمز لولي أمرك. يظل متاحًا طوال تسجيلك في مقرر غير مؤرشف، ولا يُستهلك بعد الربط.": "Give this code to your parent. It stays available while you are enrolled in a non-archived course and is not consumed after linking.",
-  "رمز ربط الطالب": "Student linking code",
-  "الألوان الداكنة — 1": "Dark palette — 1",
-  "الألوان الفاتحة — 2": "Light palette — 2",
-  "الاستايل السياني — 3": "Cyber cyan style — 3",
-  "تغيير التصميم": "Change design",
-  "إعدادات التوليد": "Generation settings",
-  "اسحب الملف هنا أو اضغط للاختيار": "Drop a file here or tap to choose",
-  "حتى 500 ميجابايت": "Up to 500 MB",
-  "العروض": "Presentations",
-  "المراجعة والاعتماد": "Review and approval",
-  "السجل": "History",
-  "نوع النشاط": "Activity type",
-  "الكل": "All",
-  "لا توجد دفعات هنا بعد.": "No batches here yet.",
-  "سؤال": "questions",
-  "الوحدة": "Unit",
-  "الدرس": "Lesson",
-  "المنهج كامل": "Entire curriculum",
-  "كل دروس الجزء المختار": "All lessons in selected scope",
-  "الجزئية المطلوبة": "Target topic",
-  "مثال: دورة الماء فقط": "Example: water cycle only",
-  "عدد الأسئلة": "Question count",
-  "سن الطالب": "Student age",
-  "توليد واجب": "Generate homework",
-  "جارٍ التوليد…": "Generating…",
-  "نشر للطلاب": "Publish to students",
-  "إلغاء النشر": "Unpublish",
-  "إعادة النشر": "Republish",
-  "عرض الأسئلة": "View questions",
-  "الإجابة الصحيحة": "Correct answer",
-  "السابق": "Previous",
-  "التالي": "Next",
-  "عرض رحلة تفاعلية": "Interactive adventure",
-  "توليد العرض": "Generate presentation",
-  "تم توليد العرض — راجعه ثم انشره": "Presentation generated — review it before publishing",
-  "مكتمل": "Completed",
-  "لا توجد شرائح": "No slides",
-  "إغلاق": "Close",
-  "اعتمد جميع الأسئلة المكتملة والموثقة قبل نشر الدفعة": "Approve all complete, sourced questions before publishing the batch",
-  "لا توجد دروس في الجزء المختار": "No lessons in the selected scope",
-  "تم استبعاد سؤال مكرر.": "A repeated question was excluded.",
-  "المدرسون": "Teachers",
-  "ابحث عن معلم": "Find a teacher",
-  "شاشة ولي الأمر": "Parent screen",
-  "شاشة المعلم": "Teacher screen",
-  "الأسئلة الشائعة": "Frequently asked questions",
-  "ما هي منصة ذكاؤبيا سمارت كلاس؟": "What is Zakaa2obia Smart class?",
-  "منصة تعليمية بالذكاء الاصطناعي تحوّل ملفات المنهج إلى دروس وأهداف وأسئلة تفاعلية يراجعها المعلم ويعتمدها قبل وصولها للطلاب.": "An AI education platform that turns syllabus files into lessons, objectives and interactive questions for teachers to review and approve before students see them.",
-  "هل يمكن تجربة المنصة مجانًا؟": "Can I try the platform for free?",
-  "نعم، تبدأ بباقة تجربة مجانية، ثم تختار الباقة المناسبة لعدد طلابك.": "Yes. Start with a free trial, then choose the plan that suits your student numbers.",
-  "كيف يضيف المعلم طلابه؟": "How does a teacher add students?",
-  "يشارك المعلم كود الانضمام الخاص بالمقرر مع طلابه، أو يقبل طلبات الانضمام التي تصله من دليل المدرسين.": "Teachers share their course join code with students or accept join requests from the teacher directory.",
-  "هل يرى الطالب مواد مدرسين آخرين؟": "Can students see other teachers' courses?",
-  "لا، الطالب يرى فقط المواد المعتمدة من المدرس الذي انضم إليه.": "No. Students only see approved material from the teacher they have joined.",
-  "ما حجم ملف المنهج الذي يمكن رفعه؟": "What syllabus file size can I upload?",
-  "يمكن رفع ملف PDF حتى 500 ميغابايت.": "You can upload a PDF up to 500 MB.",
-  "هل يتابع ولي الأمر تقدم أبنائه؟": "Can parents follow their children's progress?",
-  "نعم، يرى ولي الأمر تقارير الإتقان والدرجات لأبنائه المرتبطين بحسابه فقط.": "Yes. Parents see mastery reports and scores only for children linked to their account.",
-  "ثبّت التطبيق": "Install app",
-  "أضف ذكاؤبيا سمارت كلاس على موبايلك": "Add Zakaa2obia Smart class to your phone",
-  "ليس الآن": "Not now",
-  "جارٍ فتح التثبيت…": "Opening installation…",
-  "تعذّر فتح نافذة التثبيت. استخدم قائمة المتصفح للإضافة.": "Installation could not open. Use your browser menu to add the app.",
-  "افتح الرابط في Safari على آيفون أو Chrome على أندرويد، ثم أضفه للشاشة الرئيسية.": "Open this link in Safari on iPhone or Chrome on Android, then add it to your home screen.",
-  "اضغط المشاركة ثم «إضافة إلى الشاشة الرئيسية» ثم «إضافة». لو الخيار مش ظاهر، افتح الرابط في Safari.": "Tap Share, then Add to Home Screen, then Add. If the option is missing, open the link in Safari.",
-  "من قائمة المتصفح (⋮) اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية». لو الخيار مش موجود، افتح الرابط في Chrome؛ بعض المتصفحات تضيف اختصارًا فقط.": "From your browser menu (⋮), choose Install app or Add to Home Screen. If unavailable, open the link in Chrome; some browsers only create a shortcut.",
-  "رجوع": "Back",
-  "الرئيسية": "Home",
-  "الإشعارات": "Notifications",
-  "لا توجد إشعارات": "No notifications",
-  "تخطي": "Skip",
-  "تم إنشاء المقرر": "Course created",
-  "لوحة المعلم": "Teacher dashboard",
-  "رجوع لكل المعلمين": "Back to all teachers",
-  "تعذر تحميل تفاصيل المعلم": "Could not load teacher details",
-  "لا توجد مقررات بعد.": "No courses yet.",
-  "لا يوجد طلاب منضمون بعد.": "No students enrolled yet.",
-  "مؤرشف": "Archived",
-  "أنشطة مكتملة": "Completed activities",
-  "متوسط النتيجة": "Average result",
-  "نظرة عامة": "Overview",
-  "المستخدمون والأدوار": "Users and roles",
-  "الأسعار والباقات": "Pricing and plans",
-  "الاشتراكات": "Subscriptions",
-  "النصوص والإعدادات": "Texts and settings",
-  "المواد الدراسية": "Subjects",
-  "تجربة": "Trial",
-  "يبدأ لاحقاً": "Starts later",
-  "يبدأ": "Starts",
-  "نظرة عامة على المنصة": "Platform overview",
-  "للمالك فقط": "Owner only",
-  "للمالك والإدارة العامة فقط": "Owner and general admin only",
-  "تعذر تحميل النظرة العامة": "Could not load the overview",
-  "معلمون": "Teachers",
-  "طلاب": "Students",
-  "أولياء أمور": "Parents",
-  "مديرون": "Admins",
-  "مقررات ({0} منشور · {1} مسودة · {2} مؤرشف)": "Courses ({0} published · {1} draft · {2} archived)",
-  "طلاب منضمون لمقررات": "Students enrolled in courses",
-  "اشتراكات سارية": "Active subscriptions",
-  "اشتراكات تنتهي خلال {0} يوم": "Subscriptions ending within {0} days",
-  "المعلمون والاشتراكات": "Teachers and subscriptions",
-  "لا يوجد معلمون بعد.": "No teachers yet.",
-  "الطلاب": "Students",
-  "ساري": "Active",
-  "ينتهي قريباً": "Ending soon",
-  "منتهي": "Expired",
-  "بدون اشتراك": "No subscription",
-  "ينتهي": "Ends",
-  "الملفات والمواد": "Files & materials",
-  "خطة الدراسة": "Study plan",
-  "الأسئلة والأنشطة": "Questions & activities",
-  "مقرراتك ومحتواها المعتمد": "Your courses and approved content",
-  "اسم المقرر": "Course name",
-  "المادة": "Subject",
-  "الصف": "Grade",
-  "مقرر جديد": "New course",
-  "جارٍ التحميل…": "Loading…",
-  "لا توجد مقررات بعد. أنشئ أول مقرر بالأعلى.": "No courses yet. Create your first course above.",
-  "منشور": "Published",
-  "مسودة": "Draft",
-  "طلاب المواد": "Course students",
-  "كل المواد": "All courses",
-  "جارٍ تحميل الطلاب…": "Loading students…",
-  "تعذر تحميل بيانات الطلاب.": "Unable to load student information.",
-  "لا يوجد طلاب مسجلون بعد في هذه المادة.": "No students are enrolled in this course yet.",
-  "الطالب": "Student",
-  "طالب": "Student",
-  "المعلم": "Teacher",
-  "معلم": "Teacher",
-  "ولي أمر": "Parent",
-  "مدير": "Admin",
-  "التقدم": "Progress",
-  "النتيجة": "Result",
-  "الحالة": "Status",
-  "التقرير": "Report",
-  "نشاط": "Activity",
-  "مجموعات (مقررات)": "Groups (courses)",
-  "إجمالي الطلاب": "Total students",
-  "متوسط النتائج": "Average results",
-  "متوسط نتائج المجموعة {0}%": "Group average results {0}%",
-  "{0} طالب": "{0} students",
-  "عرض التفاصيل": "Show details",
-  "إخفاء التفاصيل": "Hide details",
-  "النسبة": "Score",
-  "لا يوجد طلاب مسجلون بعد في هذه المجموعة.": "No students enrolled in this group yet.",
-  "مجموعاتك وطلابك وتقاريرهم في مكان واحد": "Your groups, students and reports in one place",
-  "أكمل كل الأنشطة": "Completed all activities",
-  "قيد التقدم": "In progress",
-  "لم يبدأ": "Not started",
-  "عرض التقرير": "View report",
-  "لا توجد أنشطة منشورة بعد.": "No published activities yet.",
-  "ابدأ": "Start",
-  "متاح للإعادة": "Retake allowed",
-  "لا توجد أنشطة جديدة الآن.": "No new activities right now.",
-  "إخفاء السجل": "Hide history",
-  "تم الانتهاء ✓": "Completed ✓",
-  "رمز غير صحيح أو المقرر غير منشور": "Invalid code or the course is not published",
-  "تم الانضمام للمقرر": "Joined the course",
-  "لوحة الطالب": "Student dashboard",
-  "الانضمام لمقرر": "Join a course",
-  "رمز المقرر (12 حرفًا)": "Course code (12 characters)",
-  "انضمام": "Join",
-  "لم تنضم لأي مقرر بعد. اطلب الرمز من معلمك.": "You haven't joined a course yet. Ask your teacher for the code.",
-  "محاولاتي": "My attempts",
-  "تعليق المعلم:": "Teacher comment:",
-  "تعذّر إنشاء رمز الربط": "Unable to create a linking code",
-  "ربط ولي الأمر": "Link a parent",
-  "أعطِ هذا الرمز لولي أمرك ليتابع تقدمك. صالح لمدة 7 أيام ولمرة واحدة.": "Give this code to your parent to follow your progress. Valid for 7 days and one use.",
-  "رمز جديد": "New code",
-  "إظهار رمز الربط": "Show linking code",
-  "المقررات": "Courses",
-  "الأنشطة المكتملة": "Completed activities",
-  "متوسط الدرجات": "Average score",
-  "المقررات والتقدم": "Courses and progress",
-  "لم ينضم لأي مقرر بعد.": "No courses joined yet.",
-  "نقاط القوة": "Strengths",
-  "لا توجد بيانات كافية بعد.": "Not enough data yet.",
-  "تحتاج إلى دعم": "Needs support",
-  "لا توجد نقاط ضعف واضحة.": "No clear areas of weakness.",
-  "آخر النتائج": "Latest results",
-  "لا توجد محاولات مسلّمة بعد.": "No submitted attempts yet.",
-  "رمز الربط غير صحيح أو منتهي الصلاحية": "The linking code is invalid or expired",
-  "تم ربط الابن بحسابك": "Child linked to your account",
-  "لوحة ولي الأمر": "Parent dashboard",
-  "ربط ابن جديد": "Link a child",
-  "اطلب من ابنك رمز الربط من لوحة الطالب الخاصة به.": "Ask your child for the linking code from their student dashboard.",
-  "رمز الربط (12 خانة)": "Linking code (12 characters)",
-  "ربط": "Link",
-  "لا يوجد أبناء مرتبطون بحسابك بعد.": "No children linked to your account yet.",
-  "في الانتظار": "Pending",
-  "تم الرفع": "Uploaded",
-  "جارٍ المعالجة": "Processing",
-  "تمت المعالجة": "Processed",
-  "فشلت": "Failed",
-  "يحتاج مراجعة": "Needs review",
-  "معتمد": "Approved",
-  "مرفوض": "Rejected",
-  "المقرر": "Course",
-  "ارفع الكتاب، راجع ما استخرجه الذكاء الاصطناعي مع المصدر، ثم اعتمد وانشر": "Upload the book, review the AI draft with its sources, then approve and publish",
-  "مقرراتي": "My courses",
-  "رمز الانضمام للطلاب:": "Student join code:",
-  "نشر المعتمد": "Publish approved items",
-  "ملفات المقرر": "Course files",
-  "كتاب / منهج": "Book / curriculum",
-  "امتحانات سابقة": "Past exams",
-  "جارٍ الرفع والتحليل…": "Uploading and analyzing…",
-  "رفع PDF": "Upload PDF",
-  "جارٍ قراءة الصفحات": "Reading pages",
-  "— الكتب المصورة والكبيرة (أكثر من 200 صفحة) قد تستغرق عدة دقائق، لا تغلق الصفحة.": "— Scanned and large books (over 200 pages) may take several minutes. Keep this page open.",
-  "إعادة": "Retry",
-  "لم يُرفع أي ملف بعد.": "No files uploaded yet.",
-  "ص": "p.",
-  "توليد أسئلة": "Generate questions",
-  "بأسلوب الامتحانات": "Exam-style questions",
-  "المصدر ص": "Source p.",
-  "اعتماد": "Approve",
-  "رفض": "Reject",
-  "تم السماح للطالب بإعادة الحل": "The student can now retake the activity",
-  "تم حفظ التعليق — سيظهر للطالب وولي أمره": "Comment saved — visible to the student and parent",
-  "تقارير الطلاب": "Student reports",
-  "لم يسلّم أي طالب نشاطاً بعد.": "No students have submitted an activity yet.",
-  "إخفاء الإجابات": "Hide answers",
-  "عرض الإجابات": "View answers",
-  "إعادة الحل مفتوحة": "Retake enabled",
-  "السماح بإعادة الحل": "Allow retake",
-  "إجابة الطالب:": "Student answer:",
-  "لا توجد إجابات مسجلة.": "No answers recorded.",
-  "تعليقك على نتيجة الطالب (يظهر للطالب وولي أمره)": "Your comment on the result (visible to the student and parent)",
-  "حفظ التعليق": "Save comment",
-  "أنشئ المقررات وارفع الكتب وتابع طلابك": "Create courses, upload books and follow your students",
-  "انضم للمقررات وحل الأنشطة": "Join courses and complete activities",
-  "تابع تقدم أبنائك ونتائجهم": "Follow your children's progress and results",
-  "تعذّر حفظ نوع الحساب": "Unable to save account type",
-  "مرحباً بك! اختر نوع حسابك": "Welcome! Choose your account type",
-  "لا يمكن تغيير نوع الحساب لاحقاً، فاختر بعناية.": "Your account type cannot be changed later. Choose carefully.",
-  "متابعة": "Continue",
-  "النشاط": "Activity",
-  "لقد حللت هذا النشاط من قبل": "You have already completed this activity",
-  "لا يمكنك إعادة الحل إلا إذا أذن لك المعلم بذلك.": "You can only retake it with your teacher's permission.",
-  "العودة إلى لوحة الطالب": "Back to student dashboard",
-  "إجابة صحيحة ✓": "Correct answer ✓",
-  "إجابة غير صحيحة": "Incorrect answer",
-  "لا توجد أسئلة في هذا النشاط.": "No questions in this activity.",
-  "العودة": "Back",
-  "جارٍ التصحيح…": "Grading…",
-  "تسليم الإجابات": "Submit answers",
-  "تعذّر إكمال العملية": "Unable to complete the operation",
-  "تعذّر الدخول بحساب Google": "Google sign-in failed",
-  "تم التحليل: {0} وحدة، {1} درس": "Analyzed: {0} units, {1} lessons",
-  "تم توليد {0} سؤال موثّق للمراجعة": "Generated {0} grounded questions for review",
-  "تم توليد {0} سؤال بأسلوب الامتحانات للمراجعة": "Generated {0} exam-style questions for review",
-  "تم نشر {0} سؤال معتمد للطلاب": "Published {0} approved questions for students",
-  "لم يُنشر «{0}»: {1}": "Not published “{0}”: {1}",
-  " ({0} صفحة)": " ({0} pages)",
-  " — الصحيحة: {0}": " — Correct answer: {0}",
-  "الباقات والأسعار": "Pricing",
-  "رسائل الإدارة": "Administration messages",
-  "المعلمون": "Teachers",
-  "أولياء الأمور": "Parents",
-  "الجميع": "Everyone",
-  "خبر": "News",
-  "تحديث": "Update",
-  "تحذير": "Warning",
-  "تكريم": "Reward",
-  "إلى": "To",
-  "النوع": "Type",
-  "نص الرسالة": "Message text",
-  "اكتب الرسالة هنا": "Write the message here",
-  "صورة (اختياري)": "Image (optional)",
-  "إرسال الرسالة": "Send message",
-  "تم إرسال الرسالة": "Message sent",
-  "مستخدم محدد": "Specific user",
-  "بريد المستخدم": "User email",
-  "بحث": "Search",
-  "المستلم": "Recipient",
-  "هذا الحساب ليس معلمًا ولا طالبًا ولا ولي أمر، فلن يرى الرسالة": "This account is not a teacher, student or parent, so it will not see the message",
-  "لا يوجد مستخدم بهذا البريد": "No user with this email",
-  "تعذر البحث عن المستخدم": "Could not search for the user",
-  "رسالة خاصة لك": "Private message for you",
-  "تعذر إرسال الرسالة": "Unable to send the message",
-  "تعذر تحديث الرسالة": "Unable to update the message",
-  "تعذر حذف الرسالة": "Unable to delete the message",
-  "تعذر تحميل الرسائل": "Unable to load messages",
-  "موقوفة": "Paused",
-  "إيقاف": "Pause",
-  "إعادة تفعيل": "Reactivate",
-  "حذف الرسالة نهائيًا؟": "Delete this message permanently?",
-  "لا توجد رسائل بعد": "No messages yet",
-  "صورة مرفقة برسالة الإدارة": "Image attached to an administration message",
-  "خطة المنهج": "Curriculum plan",
-  "إخفاء خطة المنهج": "Hide curriculum plan",
-  "تعذر تحميل خطة المنهج": "Could not load the curriculum plan",
-  "لا توجد خطة منهج لهذا المقرر بعد.": "There is no curriculum plan for this course yet.",
-  "تم {0} من {1}": "{0} of {1} done",
-  "الموعد": "Date",
-  "لم يتم بعد": "Not yet",
-  "مراجعة الوحدة": "Unit review",
-  "الترم الأول": "Term 1",
-  "الترم الثاني": "Term 2",
-  "الوحدة / الدرس": "Unit / lesson",
-  "تم": "Done",
-};
+type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
+const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
-export function translateUi(locale: Locale, text: string, ...values: (string | number)[]) {
-  const template = locale === "en" ? english[text] ?? text : text;
-  return template.replace(/\{(\d+)\}/g, (_, index) => String(values[Number(index)] ?? ""));
+export const Route = createFileRoute("/teachers")({
+  loader: ({ context }) => context.queryClient.ensureQueryData(publicSubjectsOptions),
+  validateSearch: (s: Record<string, unknown>): Search => ({
+    subject: str(s["subject"]),
+    gov: str(s["gov"]),
+    area: str(s["area"]),
+    center: str(s["center"]),
+  }),
+  head: () => ({
+    meta: [
+      { title: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
+      { name: "description", content: "تصفح المدرسين المتاحين على ذكاؤبيا سمارت كلاس حسب المادة وقدّم طلب انضمام يصل للمدرس مباشرة." },
+      { property: "og:title", content: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
+      { property: "og:description", content: "اختر مادتك واطلب الانضمام لمجموعة المدرس المناسب." },
+      { property: "og:type", content: "website" },
+      { property: "og:url", content: "https://zakaa2biasmartclass.lovable.app/teachers" },
+      { name: "twitter:card", content: "summary_large_image" },
+    ],
+    links: [{ rel: "canonical", href: "https://zakaa2biasmartclass.lovable.app/teachers" }],
+  }),
+  component: TeachersPage,
+});
+
+type Listing = { photo_path: string | null; teacher_id: string; display_name: string; bio: string | null; subjects: string[]; grade_levels: string | null; teaches_online: boolean; teaches_in_person: boolean; teaches_at_center: boolean };
+
+function TeachersPage() {
+  const { locale } = useI18n();
+  const catalog = useSuspenseQuery(publicSubjectsOptions);
+  const ar = locale === "ar";
+  const { subject, gov: govParam, area: areaParam, center: centerParam } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { user } = useSession();
+  const { data: role } = useRole(user);
+  const { data: roles } = useRoles(user);
+  const teacherParent = role === "teacher" && !!roles?.includes("parent");
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  const [mode, setMode] = useState<TeacherMode | null>(null);
+  const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
+  const [area, setArea] = useState<string | null>(areaParam ?? null);
+  const [centerKey, setCenterKey] = useState<string | null>(centerParam ?? null);
+
+  const [nameQ, setNameQ] = useState("");
+  const [placeQ, setPlaceQ] = useState("");
+  const [days, setDays] = useState<number[]>([]);
+  const [fromHour, setFromHour] = useState<number | null>(null);
+  const [onlyFree, setOnlyFree] = useState(false);
+  const dName = useDeferredValue(nameQ.trim());
+  const dPlace = useDeferredValue(placeQ.trim());
+  const slotFilter = !!(dName || dPlace || days.length || fromHour !== null || onlyFree);
+  const search = useQuery({
+    queryKey: ["teacher-search", dName, dPlace, days, fromHour, onlyFree],
+    queryFn: async () => {
+      const { data, error } = await untyped.rpc("search_teachers", {
+        _name: dName || null, _place: dPlace || null, _days: days.length ? days : null, _from_hour: fromHour, _only_free: onlyFree,
+      });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as { teacher_id: string; centers: { id: string; name: string }[]; groups: TeacherGroup[] }[];
+    },
+  });
+  const found = new Map((search.data ?? []).map((t) => [t.teacher_id, t]));
+
+  const listings = useQuery({
+    queryKey: ["teacher-listings"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("teacher_listings")
+        .select("teacher_id, display_name, bio, subjects, grade_levels, photo_path, teaches_online, teaches_in_person, teaches_at_center")
+        .eq("is_listed", true)
+        .order("display_name");
+      if (error) throw error;
+      return (data ?? []) as Listing[];
+    },
+  });
+
+  const centers = useQuery({
+    queryKey: ["teacher-centers"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate, area").order("name");
+      if (error) throw error;
+      return (data ?? []) as DirectoryCenter[];
+    },
+  });
+
+  const myRequests = useQuery({
+    queryKey: ["my-join-requests", user?.id],
+    enabled: !!user && (role !== "teacher" || teacherParent),
+    queryFn: async () => {
+      if (!user) return [];
+      const { data, error } = await supabase
+        .from("join_requests")
+        .select("id, teacher_id, student_name, subject, status, created_at")
+        .neq("teacher_id", user.id)
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey).filter((l) => !slotFilter || found.has(l.teacher_id));
+  const areas = listAreas(centers.data ?? [], gov);
+  const centerGroups = groupCenters(centers.data ?? [], gov, area);
+  const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
+  const statusLabel = (s: string) =>
+    s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
+
+  return (
+    <div className="min-h-screen">
+      <SiteHeader />
+      <main className="mx-auto w-full max-w-6xl px-4 py-10">
+        <h1 className="font-display text-3xl font-extrabold">{ar ? "المدرسون المتاحون على المنصة" : "Teachers on the platform"}</h1>
+        <p className="mt-2 max-w-2xl text-muted-foreground">
+          {ar
+            ? "اختر المادة، ثم المدرس المناسب، واضغط «اطلب الانضمام». يصل طلبك للمدرس، وعند قبوله يضيفك لمجموعته وتظهر لك مادته فقط."
+            : "Pick a subject, then a teacher, and tap “Request to join”. The teacher receives it, and once approved adds you to their group."}
+        </p>
+
+        <div className="mt-6 flex flex-wrap gap-2">
+          <Button size="sm" variant={!subject ? "default" : "outline"} onClick={() => navigate({ search: {} })}>
+            {ar ? "كل المواد" : "All subjects"}
+          </Button>
+          {catalog.data.map((s) => (
+            <Button key={s.subject_key} size="sm" variant={subject === s.subject_key ? "default" : "outline"} onClick={() => navigate({ search: { subject: s.subject_key } })}>
+              {ar ? s.name_ar : s.name_en}
+            </Button>
+          ))}
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          {([[null, ar ? "الكل" : "All"], ["online", ar ? "أونلاين" : "Online"], ["in_person", ar ? "حضوري" : "In person"], ["center", ar ? "سنتر" : "Center"]] as [TeacherMode | null, string][]).map(([m, label]) => (
+            <Button key={String(m)} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>{label}</Button>
+          ))}
+          <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(e) => { setGov(e.target.value || null); setArea(null); setCenterKey(null); }}>
+            <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
+            {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+          </select>
+          {areas.length > 0 && (
+            <select aria-label={ar ? "المنطقة" : "Area"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={area ?? ""} onChange={(e) => { setArea(e.target.value || null); setCenterKey(null); }}>
+              <option value="">{ar ? "كل المناطق" : "All areas"}</option>
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          )}
+        </div>
+
+        <div className="mt-4 grid gap-3 rounded-xl border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="h-9 w-48" maxLength={60} aria-label={ar ? "اسم المدرس" : "Teacher name"} placeholder={ar ? "اسم المدرس" : "Teacher name"} value={nameQ} onChange={(e) => setNameQ(e.target.value)} />
+            <Input className="h-9 w-56" maxLength={60} aria-label={ar ? "مكان أو سنتر" : "Place or center"} placeholder={ar ? "مكان أو سنتر أو منطقة" : "Place, center or area"} value={placeQ} onChange={(e) => setPlaceQ(e.target.value)} />
+            <select aria-label={ar ? "بعد الساعة" : "From hour"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={fromHour ?? ""} onChange={(e) => setFromHour(e.target.value === "" ? null : Number(e.target.value))}>
+              <option value="">{ar ? "أي وقت" : "Any time"}</option>
+              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{ar ? `من ${hourText(h, true)} وبعده` : `From ${hourText(h, false)}`}</option>)}
+            </select>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />{ar ? "فيه أماكن فاضية" : "Has free seats"}</label>
+          </div>
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label={ar ? "الأيام" : "Days"}>
+            {WEEK_ORDER.map((d) => <Button key={d} type="button" size="sm" variant={days.includes(d) ? "default" : "outline"} aria-pressed={days.includes(d)} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, ar)}</Button>)}
+          </div>
+          {slotFilter && <div><Button type="button" size="sm" variant="ghost" onClick={() => { setNameQ(""); setPlaceQ(""); setDays([]); setFromHour(null); setOnlyFree(false); }}>{ar ? "مسح البحث" : "Clear search"}</Button></div>}
+        </div>
+
+        {centerGroups.length > 0 && (
+          <section className="mt-6">
+            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {centerGroups.map((g) => (
+                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => setCenterKey(centerKey === g.key ? null : g.key)}
+                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
+                  <p className="break-words font-semibold">{g.name}</p>
+                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {listings.isLoading ? (
+            <p className="text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
+          ) : shown.length === 0 ? (
+            <p className="text-muted-foreground">
+              {mode || gov || area || centerKey || slotFilter
+                ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
+                : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
+            </p>
+          ) : (
+            shown.map((l) => (
+              <article key={l.teacher_id} className="surface flex flex-col rounded-2xl p-5">
+                <div className="flex items-center gap-3">
+                  <TeacherPhoto path={l.photo_path} name={l.display_name} />
+                  <div>
+                    <h2 className="font-display text-lg font-bold">{l.display_name}</h2>
+                    {l.grade_levels && <p className="text-xs text-muted-foreground">{l.grade_levels}</p>}
+                  </div>
+                </div>
+                {l.bio && <p className="mt-3 text-sm text-muted-foreground">{l.bio}</p>}
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {l.subjects.map((s) => (
+                    <Badge key={s} variant="secondary">{subjectLabel(s, locale, catalog.data)}</Badge>
+                  ))}
+                </div>
+                {(l.teaches_online || l.teaches_in_person || l.teaches_at_center) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {l.teaches_online && <Badge>{ar ? "أونلاين" : "Online"}</Badge>}
+                    {l.teaches_in_person && <Badge>{ar ? "حضوري" : "In person"}</Badge>}
+                    {l.teaches_at_center && <Badge>{ar ? "سنتر" : "Center"}</Badge>}
+                  </div>
+                )}
+                {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).length > 0 && (
+                  <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
+                    {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).map((c) => (
+                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</li>
+                    ))}
+                  </ul>
+                )}
+                {(() => {
+                  const gs = found.get(l.teacher_id)?.groups ?? [];
+                  if (!gs.length) return null;
+                  const sum = groupSummary(gs);
+                  const cName = (id: string | null) => found.get(l.teacher_id)?.centers.find((c) => c.id === id)?.name ?? "";
+                  return (
+                    <div className="mt-3 text-xs">
+                      <p className="font-semibold text-foreground">{ar ? `${sum.count} ${sum.count === 1 ? "مجموعة" : "مجموعات"} · ${sum.freeSeats} مكان فاضي` : `${sum.count} group(s) · ${sum.freeSeats} free seat(s)`}</p>
+                      <ul className="mt-1 space-y-1">
+                        {gs.map((g) => (
+                          <li key={g.id} className="rounded-md border border-border p-2">
+                            <span className="font-semibold text-foreground">{g.mode === "online" ? (ar ? "أونلاين" : "Online") : g.mode === "in_person" ? (ar ? "حضوري" : "In person") : cName(g.center_id) || (ar ? "سنتر" : "Center")}{g.label ? ` · ${g.label}` : ""}</span>
+                            <span className="block text-muted-foreground">{daysText(g.weekdays, ar)} · {hoursText(g.start_hour, g.end_hour, ar)}</span>
+                            <span className={seatState(g) === "full" ? "font-semibold text-destructive" : "font-semibold text-green-600"}>{seatState(g) === "full" ? (ar ? "مكتمل" : "Full") : ar ? `${g.seats_free} مكان فاضي من ${g.seats_total}` : `${g.seats_free} free of ${g.seats_total}`}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  );
+                })()}
+                <div className="mt-auto pt-4">
+                  {!user ? (
+                    <Button asChild className="w-full"><Link to="/auth">{ar ? "سجّل الدخول لتقديم طلب" : "Sign in to request"}</Link></Button>
+                  ) : (role === "teacher" && !teacherParent) || role === "admin" || l.teacher_id === user.id ? null : openFor === l.teacher_id ? (
+                    <RequestForm listing={l} role={teacherParent ? "parent" : role} defaultSubject={subject} onDone={() => setOpenFor(null)} />
+                  ) : (
+                    <Button className="w-full" onClick={() => setOpenFor(l.teacher_id)}>
+                      <Send className="size-4" /> {ar ? "اطلب الانضمام" : "Request to join"}
+                    </Button>
+                  )}
+                </div>
+              </article>
+            ))
+          )}
+        </section>
+
+        {!!myRequests.data?.length && (
+          <section className="mt-12">
+            <h2 className="font-display text-xl font-bold">{ar ? "طلباتي" : "My requests"}</h2>
+            <div className="surface mt-3 divide-y divide-border rounded-2xl">
+              {myRequests.data.map((r) => (
+                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
+                  <span>
+                    <b>{nameOf(r.teacher_id)}</b>
+                    {r.subject && ` · ${subjectLabel(r.subject, locale, catalog.data)}`}
+                    {r.student_name && ` · ${r.student_name}`}
+                  </span>
+                  <Badge variant={r.status === "approved" ? "default" : "outline"}>{statusLabel(r.status)}</Badge>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function RequestForm({ listing, role, defaultSubject, onDone }: { listing: Listing; role?: string | undefined; defaultSubject?: string | undefined; onDone: () => void }) {
+  const { locale } = useI18n();
+  const catalog = useSuspenseQuery(publicSubjectsOptions);
+  const ar = locale === "ar";
+  const { user } = useSession();
+  const qc = useQueryClient();
+  const [subject, setSubject] = useState(defaultSubject && listing.subjects.includes(defaultSubject) ? defaultSubject : listing.subjects[0] ?? "");
+  const [message, setMessage] = useState("");
+  const [childId, setChildId] = useState("");
+  const isParent = role === "parent";
+
+  const children = useQuery({
+    queryKey: ["my-children-list"],
+    enabled: isParent,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("list_my_children");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const send = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error(ar ? "سجّل الدخول أولًا" : "Sign in first");
+      const studentId = isParent ? childId : user.id;
+      if (!studentId) throw new Error(ar ? "اختر الابن أولًا" : "Choose a child first");
+      const { error } = await supabase.from("join_requests").insert({
+        teacher_id: listing.teacher_id,
+        student_id: studentId,
+        requested_by: user.id,
+        subject: subject || null,
+        message: message.trim() || null,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success(ar ? "تم إرسال الطلب للمدرس" : "Request sent to the teacher");
+      qc.invalidateQueries({ queryKey: ["my-join-requests"] });
+      onDone();
+    },
+    onError: (e: Error) => toast.error(e.message),
+  });
+
+  const selectCls = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
+  return (
+    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
+      {isParent && (
+        children.data?.length ? (
+          <select className={selectCls} value={childId} onChange={(e) => setChildId(e.target.value)} required>
+            <option value="">{ar ? "اختر الابن" : "Choose child"}</option>
+            {children.data.map((c) => <option key={c.student_id} value={c.student_id}>{c.full_name || c.email}</option>)}
+          </select>
+        ) : (
+          <p className="text-xs text-muted-foreground">{ar ? "اربط حساب ابنك أولًا من لوحة ولي الأمر." : "Link your child first from the parent dashboard."}</p>
+        )
+      )}
+      {listing.subjects.length > 0 && (
+        <select className={selectCls} value={subject} onChange={(e) => setSubject(e.target.value)}>
+          {listing.subjects.map((s) => <option key={s} value={s}>{subjectLabel(s, locale, catalog.data)}</option>)}
+        </select>
+      )}
+      <Textarea rows={2} placeholder={ar ? "رسالة للمدرس (اختياري): الصف، المدرسة…" : "Message (optional): grade, school…"} value={message} onChange={(e) => setMessage(e.target.value)} />
+      <div className="flex gap-2">
+        <Button type="submit" className="flex-1" disabled={send.isPending}>{ar ? "إرسال الطلب" : "Send request"}</Button>
+        <Button type="button" variant="ghost" onClick={onDone}>{ar ? "إلغاء" : "Cancel"}</Button>
+      </div>
+    </form>
+  );
 }
