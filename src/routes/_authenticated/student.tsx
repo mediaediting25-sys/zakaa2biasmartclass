@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { StudentMaterials } from "@/components/CourseMaterials";
 import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
+import { PlanProgress } from "@/components/PlanProgress";
 import { listMyAttempts, listStudentActivities, listStudentCourses } from "@/lib/api";
 import { displayActivityTitle } from "@/lib/assessment";
 
@@ -143,6 +144,7 @@ function StudentHome() {
             <p className="mb-4 text-sm text-muted-foreground">{[c.subject, c.grade_level].filter(Boolean).join(" · ")}</p>
             <CourseActivities courseId={c.id} />
             <StudentMaterials courseId={c.id} />
+            <PlanProgress courseId={c.id} />
           </Card>
         ))}
         {!courses.length && <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب الرمز من معلمك.")}</p>}
