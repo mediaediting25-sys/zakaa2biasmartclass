@@ -72,7 +72,7 @@ function ChildReport({ studentId }: { studentId: string }) {
         {!data.courses.length && <p className="text-sm text-muted-foreground">{tr("لم ينضم لأي مقرر بعد.")}</p>}
         <ul className="space-y-2">
           {data.courses.map((c) => {
-            const p = c.activities ? Math.round((c.completed / c.activities) * 100) : 0;
+            const p = c.activities ? Math.min(100, Math.round((c.completed / c.activities) * 100)) : 0;
             return (
               <li key={c.id}>
                 <div className="flex justify-between text-sm"><span>{c.title}</span><span>{c.completed}/{c.activities}</span></div>
