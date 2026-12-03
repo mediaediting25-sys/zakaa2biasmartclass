@@ -15,6 +15,7 @@ import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/less
 import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 import { LivingBookViewer } from "@/components/LivingBookViewer";
 import { PlanReport } from "@/components/PlanReport";
+import { planItemKey, weekdayName } from "@/components/PlanProgress";
 
 type TermForm = { start: string; end: string; perPeriod: number; period: "week" | "month"; sessionMinutes: number; reviewPerUnit: boolean; unitIds: string[] };
 type InfoForm = { groupName: string; className: string; academicYear: string; subjectName: string };
@@ -108,6 +109,25 @@ export function PacingPanel({ courseId }: { courseId: string }) {
   };
 
   const refresh = () => { for (const k of ["course-terms", "course-plan-info", "course-plan", "plan-other-groups"]) qc.invalidateQueries({ queryKey: [k] }); };
+  const doneQ = useQuery({
+    queryKey: ["plan-done", courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("plan_lesson_status").select("term, item_key").eq("course_id", courseId);
+      if (error) throw error;
+      return (data ?? []) as { term: number; item_key: string }[];
+    },
+  });
+  const toggleDone = useMutation({
+    mutationFn: async (v: { key: string; on: boolean }) => {
+      const { error } = v.on
+        ? await untyped.from("plan_lesson_status").upsert({ course_id: courseId, term, item_key: v.key }, { onConflict: "course_id,term,item_key" })
+        : await untyped.from("plan_lesson_status").delete().eq("course_id", courseId).eq("term", term).eq("item_key", v.key);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["plan-done", courseId] }),
+    onError: (e: Error) => toast.error(message(e.message)),
+  });
+  const doneSet = new Set((doneQ.data ?? []).filter((x) => x.term === term).map((x) => x.item_key));
   const m = useMutation({
     mutationFn: () => saveTerm({ data: { courseId, info, plan: { term, start: f.start, end: f.end, perPeriod: f.perPeriod, period: f.period, sessionMinutes: f.sessionMinutes, reviewPerUnit: f.reviewPerUnit, unitIds: f.unitIds } } }),
     onSuccess: () => { toast.success(ar ? `تم حفظ خطة الترم ${term}` : `Term ${term} plan saved`); setEdits((e) => ({ ...e, [term]: undefined })); setInfoEdit({}); refresh(); },
@@ -130,7 +150,7 @@ export function PacingPanel({ courseId }: { courseId: string }) {
   const hours = (mins: number) => { if (mins < 60) return `${Math.round(mins)} ${ar ? "دقيقة" : "min"}`; const h = Math.round((mins / 60) * 10) / 10; return `${h} ${ar ? "ساعة" : "h"}`; };
   const lessonsText = (n: number) => (ar ? (n === 1 ? "درس" : n === 2 ? "درسين" : n <= 10 ? `${n} دروس` : `${n} درس`) : `${n} ${n === 1 ? "lesson" : "lessons"}`);
   const sameDates = f.end <= f.start;
-  const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" });
+  const fmt = (d: string) => `${weekdayName(d, ar)} ${new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" })}`;
   const tab = (t: 1 | 2) => `rounded-md px-4 py-2 text-sm font-semibold ${term === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`;
 
   return (
@@ -191,17 +211,18 @@ export function PacingPanel({ courseId }: { courseId: string }) {
             {ar ? `${report.sessionCount} حصة × ${report.sessionMinutes} دقيقة = ${hours(report.totalMinutes)} (${fmt(report.firstDate)} → ${fmt(report.lastDate)})` : `${report.sessionCount} sessions × ${report.sessionMinutes} min = ${hours(report.totalMinutes)} (${fmt(report.firstDate)} → ${fmt(report.lastDate)})`}
           </p>
           <table className="w-full text-sm">
-            <thead><tr className="border-b border-border text-muted-foreground"><th className="p-2 text-start">{ar ? "الوحدة / الدرس" : "Unit / lesson"}</th><th className="p-2 text-start">{ar ? "من" : "From"}</th><th className="p-2 text-start">{ar ? "إلى" : "To"}</th><th className="p-2 text-start">{ar ? "الوقت" : "Time"}</th></tr></thead>
+            <thead><tr className="border-b border-border text-muted-foreground"><th className="p-2 text-start">{ar ? "الوحدة / الدرس" : "Unit / lesson"}</th><th className="p-2 text-start">{ar ? "من" : "From"}</th><th className="p-2 text-start">{ar ? "إلى" : "To"}</th><th className="p-2 text-start">{ar ? "الوقت" : "Time"}</th><th className="p-2 text-start">{ar ? "تم" : "Done"}</th></tr></thead>
             <tbody>
               {report.units.map((u) => (
                 <Fragment key={u.unitId}>
-                  <tr className="border-b border-border bg-muted/40 font-semibold"><td className="p-2">{u.title} <span className="font-normal text-muted-foreground">({lessonsText(u.lessonCount)})</span></td><td className="p-2 whitespace-nowrap">{fmt(u.firstDate)}</td><td className="p-2 whitespace-nowrap">{fmt(u.lastDate)}</td><td className="p-2 whitespace-nowrap">{hours(u.minutes)}</td></tr>
+                  <tr className="border-b border-border bg-muted/40 font-semibold"><td className="p-2">{u.title} <span className="font-normal text-muted-foreground">({lessonsText(u.lessonCount)})</span></td><td className="p-2 whitespace-nowrap">{fmt(u.firstDate)}</td><td className="p-2 whitespace-nowrap">{fmt(u.lastDate)}</td><td className="p-2 whitespace-nowrap">{hours(u.minutes)}</td><td className="p-2" /></tr>
                   {u.lessons.map((l, i) => (
                     <tr key={i} className="border-b border-border/50 last:border-0">
                       <td className="p-2 ps-6">{l.type === "review" && <Badge variant="secondary" className="me-2">{ar ? "مراجعة" : "Review"}</Badge>}{l.title}</td>
                       <td className="p-2 whitespace-nowrap">{fmt(l.firstDate)}</td>
                       <td className="p-2 whitespace-nowrap">{l.lastDate === l.firstDate ? "" : fmt(l.lastDate)}</td>
                       <td className="p-2 whitespace-nowrap">{l.minutes} {ar ? "د" : "min"}</td>
+                      <td className="p-2"><input type="checkbox" aria-label={ar ? "تم" : "Done"} checked={doneSet.has(planItemKey(l, u.unitId))} disabled={toggleDone.isPending} onChange={(e) => toggleDone.mutate({ key: planItemKey(l, u.unitId), on: e.target.checked })} /></td>
                     </tr>
                   ))}
                 </Fragment>
