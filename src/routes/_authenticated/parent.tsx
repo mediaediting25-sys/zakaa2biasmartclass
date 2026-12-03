@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
+import { PlanProgress } from "@/components/PlanProgress";
 
 export const Route = createFileRoute("/_authenticated/parent")({
   head: () => ({
@@ -76,6 +77,7 @@ function ChildReport({ studentId }: { studentId: string }) {
               <li key={c.id}>
                 <div className="flex justify-between text-sm"><span>{c.title}</span><span>{c.completed}/{c.activities}</span></div>
                 <div className="mt-1 h-2 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{ width: `${p}%` }} /></div>
+                <PlanProgress courseId={c.id} />
               </li>
             );
           })}
