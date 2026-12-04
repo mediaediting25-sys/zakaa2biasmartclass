@@ -62,6 +62,8 @@ function TeachersPage() {
   const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
   const [area, setArea] = useState<string | null>(areaParam ?? null);
   const [centerKey, setCenterKey] = useState<string | null>(centerParam ?? null);
+  const [tabSel, setTabSel] = useState<"teachers" | "centers" | "requests">("teachers");
+  const [showFilters, setShowFilters] = useState(false);
 
   const [nameQ, setNameQ] = useState("");
   const [placeQ, setPlaceQ] = useState("");
@@ -127,6 +129,13 @@ function TeachersPage() {
   const statusLabel = (s: string) =>
     s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
 
+  const tabs: ["teachers" | "centers" | "requests", string][] = [
+    ["teachers", ar ? "المدرسون" : "Teachers"],
+    ["centers", ar ? "السناتر" : "Centers"],
+    ...(user && (role !== "teacher" || teacherParent) ? ([["requests", ar ? "طلباتي" : "My requests"]] as ["requests", string][]) : []),
+  ];
+  const tab = tabs.some(([id]) => id === tabSel) ? tabSel : "teachers";
+
   return (
     <div className="min-h-screen">
       <SiteHeader />
@@ -138,7 +147,21 @@ function TeachersPage() {
             : "Pick a subject, then a teacher, and tap “Request to join”. The teacher receives it, and once approved adds you to their group."}
         </p>
 
-        <div className="mt-6 flex flex-wrap gap-2">
+        <div role="tablist" className="mb-6 mt-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTabSel(id)}
+              className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (tab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className={tab === "teachers" ? "" : "hidden"}>
+        <Button type="button" size="sm" variant="outline" className="sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
+          {ar ? "تصفية وبحث" : "Filter & search"}{showFilters ? " ▲" : " ▼"}
+        </Button>
+        <div className={(showFilters ? "" : "hidden ") + "sm:block"}>
+        <div className="mt-4 flex flex-wrap gap-2 sm:mt-0">
           <Button size="sm" variant={!subject ? "default" : "outline"} onClick={() => navigate({ search: {} })}>
             {ar ? "كل المواد" : "All subjects"}
           </Button>
@@ -181,20 +204,13 @@ function TeachersPage() {
           {slotFilter && <div><Button type="button" size="sm" variant="ghost" onClick={() => { setNameQ(""); setPlaceQ(""); setDays([]); setFromHour(null); setOnlyFree(false); }}>{ar ? "مسح البحث" : "Clear search"}</Button></div>}
         </div>
 
-        {centerGroups.length > 0 && (
-          <section className="mt-6">
-            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {centerGroups.map((g) => (
-                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => setCenterKey(centerKey === g.key ? null : g.key)}
-                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
-                  <p className="break-words font-semibold">{g.name}</p>
-                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
-                </button>
-              ))}
-            </div>
-          </section>
+        </div>
+
+        {centerKey && (
+          <p className="mt-4 text-sm">
+            {ar ? "مفلتر بسنتر: " : "Filtered by center: "}<b>{centerGroups.find((g) => g.key === centerKey)?.name ?? centerKey}</b>{" "}
+            <Button type="button" size="sm" variant="ghost" onClick={() => setCenterKey(null)}>{ar ? "إلغاء" : "Clear"}</Button>
+          </p>
         )}
 
         <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -272,8 +288,30 @@ function TeachersPage() {
           )}
         </section>
 
+        </div>
+
+        <div className={tab === "centers" ? "" : "hidden"}>
+        {centerGroups.length > 0 && (
+          <section>
+            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {centerGroups.map((g) => (
+                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => { if (centerKey === g.key) { setCenterKey(null); } else { setCenterKey(g.key); setTabSel("teachers"); } }}
+                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
+                  <p className="break-words font-semibold">{g.name}</p>
+                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {centerGroups.length === 0 && <p className="text-muted-foreground">{ar ? "لا توجد سناتر مسجلة حاليًا." : "No centers listed yet."}</p>}
+        </div>
+
+        <div className={tab === "requests" ? "" : "hidden"}>
         {!!myRequests.data?.length && (
-          <section className="mt-12">
+          <section>
             <h2 className="font-display text-xl font-bold">{ar ? "طلباتي" : "My requests"}</h2>
             <div className="surface mt-3 divide-y divide-border rounded-2xl">
               {myRequests.data.map((r) => (
@@ -289,6 +327,8 @@ function TeachersPage() {
             </div>
           </section>
         )}
+        {!myRequests.data?.length && <p className="text-muted-foreground">{ar ? "لا توجد طلبات بعد." : "No requests yet."}</p>}
+        </div>
       </main>
     </div>
   );
