@@ -134,6 +134,13 @@ function StudentHome() {
       </div>
 
       <div className={tab === "courses" ? "" : "hidden"}>
+      <Card className="mb-6 flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h2 className="font-semibold">{locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}</h2>
+          <p className="text-sm text-muted-foreground">{locale === "ar" ? "تصفح المدرسين واطلب الانضمام لمجموعة." : "Browse teachers and request to join a group."}</p>
+        </div>
+        <Button asChild><Link to="/teachers">{locale === "ar" ? "تصفح المدرسين" : "Browse teachers"}</Link></Button>
+      </Card>
       <Card className="mb-6 p-5">
         <h2 className="mb-3 font-semibold">{tr("الانضمام لمقرر")}</h2>
         <form
