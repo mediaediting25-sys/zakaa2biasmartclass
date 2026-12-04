@@ -1,6 +1,6 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { GraduationCap, Home, Languages, LogOut, Repeat, ShieldCheck } from "lucide-react";
+import { GraduationCap, Home, Languages, LogOut, Repeat, ShieldCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function AppShell({
   homeTo?: string;
   children: ReactNode;
 }) {
-  const { t, tr, toggleLocale } = useI18n();
+  const { t, tr, toggleLocale, locale } = useI18n();
   const { user } = useSession();
   const { data: role } = useRole(user);
   const { data: roles } = useRoles(user);
@@ -72,6 +72,14 @@ export function AppShell({
               >
                 <Repeat className="size-4" />
                 <span className="hidden sm:inline">{switchTo.label}</span>
+              </Button>
+            )}
+            {(role === "student" || role === "parent") && (
+              <Button asChild variant="ghost" size="sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+                <Link to="/teachers" aria-label={locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}>
+                  <Users className="size-4" />
+                  <span className="hidden sm:inline">{locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}</span>
+                </Link>
               </Button>
             )}
             {homeTo && (
