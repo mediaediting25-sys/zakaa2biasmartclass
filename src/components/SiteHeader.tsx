@@ -49,6 +49,7 @@ export function SiteHeader() {
           <Button asChild variant="ghost" size="sm">
             <Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link>
           </Button>
+          <Button asChild variant="ghost" size="sm"><Link to="/teachers">{locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link to="/pricing">{tr("الباقات والأسعار")}</Link>
           </Button>
