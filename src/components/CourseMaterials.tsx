@@ -125,6 +125,44 @@ function MaterialRow({ m, children }: { m: Material; children?: React.ReactNode 
   );
 }
 
+const TAB_ORDER: Kind[] = ["lesson", "presentation", "questions"];
+const TAB_LABEL: Record<Kind, [string, string]> = { lesson: ["دروس", "Lessons"], presentation: ["عروض تقديمية", "Presentations"], questions: ["أسئلة", "Questions"] };
+
+function MaterialTabs({ items, render }: { items: Material[]; render: (m: Material) => React.ReactNode }) {
+  const { locale } = useI18n();
+  const ar = locale === "ar";
+  const present = TAB_ORDER.filter((k) => items.some((m) => m.kind === k));
+  const known = new Set<string>(TAB_ORDER);
+  const other = items.filter((m) => !known.has(m.kind));
+  const ids: string[] = other.length ? [...present, "other"] : present;
+  const [sel, setSel] = useState<string | null>(null);
+  const active = sel && ids.includes(sel) ? sel : ids[0];
+  const inTab = (id: string) => (id === "other" ? other : items.filter((m) => m.kind === id));
+  if (ids.length <= 1) return <ul className="space-y-2">{items.map(render)}</ul>;
+  return (
+    <div>
+      <div role="tablist" className="mb-3 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {ids.map((id) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={active === id}
+            onClick={() => setSel(id)}
+            className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-2 text-sm font-bold transition-colors " + (active === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}
+          >
+            {id === "other" ? (ar ? "أخرى" : "Other") : TAB_LABEL[id as Kind][ar ? 0 : 1]}
+            <Badge variant="outline" className="ms-2">{inTab(id).length}</Badge>
+          </button>
+        ))}
+      </div>
+      {ids.map((id) => (
+        <ul key={id} role="tabpanel" className={active === id ? "space-y-2" : "hidden"}>{inTab(id).map(render)}</ul>
+      ))}
+    </div>
+  );
+}
+
 export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
   const { tr, message } = useI18n();
   const qc = useQueryClient();
@@ -198,15 +236,18 @@ export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
         <label className="text-sm sm:col-span-2">{tr("أو رابط (يوتيوب، Google Slides…)")}<Input type="url" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} /></label>
         <div className="sm:col-span-2"><Button type="submit" disabled={add.isPending}>{add.isPending ? tr("جارٍ الرفع…") : tr("إضافة")}</Button></div>
       </form>
-      <ul className="mt-4 space-y-2">
-        {(list.data ?? []).map((m) => (
-          <MaterialRow key={m.id} m={m}>
-            <Badge variant={m.status === "published" ? "default" : "secondary"}>{m.status === "published" ? tr("منشور") : tr("مسودة")}</Badge>
-            <Button size="sm" onClick={() => toggle.mutate(m)}>{m.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}</Button>
-            <Button size="icon" variant="ghost" aria-label={tr("حذف")} onClick={() => { if (confirm(tr("حذف هذه المادة؟"))) remove.mutate(m); }}><Trash2 className="size-4" /></Button>
-          </MaterialRow>
-        ))}
-      </ul>
+      <div className="mt-4">
+        <MaterialTabs
+          items={list.data ?? []}
+          render={(m) => (
+            <MaterialRow key={m.id} m={m}>
+              <Badge variant={m.status === "published" ? "default" : "secondary"}>{m.status === "published" ? tr("منشور") : tr("مسودة")}</Badge>
+              <Button size="sm" onClick={() => toggle.mutate(m)}>{m.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}</Button>
+              <Button size="icon" variant="ghost" aria-label={tr("حذف")} onClick={() => { if (confirm(tr("حذف هذه المادة؟"))) remove.mutate(m); }}><Trash2 className="size-4" /></Button>
+            </MaterialRow>
+          )}
+        />
+      </div>
     </section>
   );
 }
@@ -218,7 +259,7 @@ export function StudentMaterials({ courseId }: { courseId: string }) {
   return (
     <div className="mt-4">
       <h4 className="mb-2 text-sm font-semibold">{tr("مواد من المعلم")}</h4>
-      <ul className="space-y-2">{data.map((m) => <MaterialRow key={m.id} m={m} />)}</ul>
+      <MaterialTabs items={data} render={(m) => <MaterialRow key={m.id} m={m} />} />
     </div>
   );
 }
