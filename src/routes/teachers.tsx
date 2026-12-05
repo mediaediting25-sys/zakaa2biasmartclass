@@ -108,15 +108,23 @@ function TeachersPage() {
   });
 
   const myRequests = useQuery({
-    queryKey: ["my-join-requests", user?.id],
+    queryKey: ["my-join-requests", user?.id, role, teacherParent],
     enabled: !!user && (role !== "teacher" || teacherParent),
     queryFn: async () => {
       if (!user) return [];
-      const { data, error } = await supabase
+      let q = supabase
         .from("join_requests")
-        .select("id, teacher_id, student_name, subject, status, created_at")
+        .select("id, teacher_id, student_id, student_name, subject, status, created_at")
         .neq("teacher_id", user.id)
         .order("created_at", { ascending: false });
+      if (role === "parent" || teacherParent) {
+        const { data: kids, error: kidsErr } = await supabase.rpc("list_my_children");
+        if (kidsErr) throw kidsErr;
+        const ids = (kids ?? []).map((c) => c.student_id);
+        if (!ids.length) return [];
+        q = q.in("student_id", ids);
+      }
+      const { data, error } = await q;
       if (error) throw error;
       return data ?? [];
     },
