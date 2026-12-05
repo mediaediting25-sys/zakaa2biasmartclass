@@ -2,11 +2,17 @@
  * Egypt reads dates day/month/year. The string is built by hand because locale formatting
  * (ar-EG) inserts invisible RTL marks between the parts, and inside Arabic text the parts then
  * reorder visually, so "30/11/2026" can read as "2026/11/30" and "12/11" as "11/12".
+ *
+ * The digits stay Latin in both languages: every other number in the app (scores, counts,
+ * percentages) is Latin, so Arabic-Indic dates looked out of place next to them.
  */
+const USE_ARABIC_DIGITS = false;
+
 const ARABIC_DIGITS = ["٠", "١", "٢", "٣", "٤", "٥", "٦", "٧", "٨", "٩"] as const;
 
 function digits(text: string, arabic: boolean) {
-  return arabic ? text.replace(/[0-9]/g, (digit) => ARABIC_DIGITS[Number(digit)] ?? digit) : text;
+  if (!arabic || !USE_ARABIC_DIGITS) return text;
+  return text.replace(/[0-9]/g, (digit) => ARABIC_DIGITS[Number(digit)] ?? digit);
 }
 
 /** A stored timestamp, shown as day/month/year in the viewer's own timezone. */
