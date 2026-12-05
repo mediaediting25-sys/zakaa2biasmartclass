@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 
 import { useSession } from "@/hooks/useSession";
+import { formatDay } from "@/lib/date-format";
 import { useI18n } from "@/lib/i18n";
 import { getOwnerOverview, getTeacherDetail } from "@/lib/owner-overview.functions";
 import { ENDING_SOON_DAYS, type TeacherStatus } from "@/lib/owner-overview";
@@ -39,7 +40,7 @@ function TeacherDetailView({ teacherId, onBack, statusLabel, statusClass, date }
               <p dir="ltr" className="break-all text-start text-sm text-muted-foreground">{data.teacher.email}</p>
             </div>
             <span className={"rounded-full px-3 py-0.5 text-xs font-bold " + statusClass[data.teacher.status]}>
-              {statusLabel[data.teacher.status]}{data.teacher.status !== "owner" && data.teacher.endsAt ? " · " + date(data.teacher.endsAt) : ""}
+              {statusLabel[data.teacher.status]}{data.teacher.status !== "owner" && data.teacher.endsAt ? <> · <span dir="ltr">{date(data.teacher.endsAt)}</span></> : null}
             </span>
           </div>
           <div className="my-4 grid grid-cols-3 gap-3">
@@ -102,7 +103,7 @@ export function OwnerOverview() {
   const { user } = useSession();
   const load = useServerFn(getOwnerOverview);
   const { data, isPending, isError } = useQuery({ queryKey: ["owner-overview", user?.id], enabled: !!user, queryFn: () => load(), retry: false });
-  const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB") : "—");
+  const date = (v: string | null) => formatDay(v, locale === "ar");
   const statusLabel: Record<TeacherStatus, string> = {
     active: tr("ساري"),
     soon: tr("ينتهي قريباً"),
@@ -169,7 +170,7 @@ export function OwnerOverview() {
                   <span>{tr("المقررات")}: <b>{t.courses}</b></span>
                   <span>{tr("الطلاب")}: <b>{t.students}</b></span>
                   <span className={"rounded-full px-3 py-0.5 text-xs font-bold " + statusClass[t.status]}>{statusLabel[t.status]}</span>
-                  {t.status !== "owner" && <span className="text-muted-foreground">{tr(t.status === "upcoming" ? "يبدأ" : "ينتهي")}: {date(t.endsAt)}</span>}
+                  {t.status !== "owner" && <span className="text-muted-foreground">{tr(t.status === "upcoming" ? "يبدأ" : "ينتهي")}: <span dir="ltr">{date(t.endsAt)}</span></span>}
                   </button>
                 </li>
               ))}
