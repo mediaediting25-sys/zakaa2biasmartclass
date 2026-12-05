@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 import { PLANS } from "@/lib/plans";
 
 type Row = { user_id: string; departed_name: string | null; departed_email: string | null; left_at: string; relation: "teacher" | "granted_by" | "reviewed_by"; source: "access_period" | "renewal_request"; row_id: string; snapshot: Record<string, unknown>; counterpart_name: string | null };
@@ -16,7 +17,7 @@ export function DepartedAuditHistory() {
     return r.data ?? [];
   } });
   if (q.isError || !q.data || q.data.length === 0) return null;
-  const day = (v: unknown) => (typeof v === "string" ? new Date(v).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "");
+  const day = (v: unknown) => (typeof v === "string" ? formatDay(v, ar) : "");
   const plan = (id: unknown) => PLANS.find((p) => p.id === id)?.[ar ? "ar" : "en"].name ?? String(id ?? "");
   const line = (r: Row) => {
     const s = r.snapshot;
