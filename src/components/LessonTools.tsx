@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { formatStoredDay } from "@/lib/date-format";
 import { readSlides, type LessonSlide } from "@/lib/lesson-tools";
 import { untyped } from "@/lib/center-catalog";
 import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
@@ -151,7 +152,7 @@ export function PacingPanel({ courseId }: { courseId: string }) {
   const hours = (mins: number) => { if (mins < 60) return `${Math.round(mins)} ${ar ? "دقيقة" : "min"}`; const h = Math.round((mins / 60) * 10) / 10; return `${h} ${ar ? "ساعة" : "h"}`; };
   const lessonsText = (n: number) => (ar ? (n === 1 ? "درس" : n === 2 ? "درسين" : n <= 10 ? `${n} دروس` : `${n} درس`) : `${n} ${n === 1 ? "lesson" : "lessons"}`);
   const sameDates = f.end <= f.start;
-  const fmt = (d: string) => `${weekdayName(d, ar)} ${new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" })}`;
+  const fmt = (d: string) => `${weekdayName(d, ar)} ${formatStoredDay(d, ar)}`;
   const tab = (t: 1 | 2) => `rounded-md px-4 py-2 text-sm font-semibold ${term === t ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`;
 
   return (
