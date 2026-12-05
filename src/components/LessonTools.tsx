@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, Presentation, Trash2, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Copy, Presentation, Sparkles, Trash2, X } from "lucide-react";
 import { Fragment, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { formatStoredDay } from "@/lib/date-format";
@@ -302,11 +303,13 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
   const [count, setCount] = useState(3);
   const [topic, setTopic] = useState("");
   const [grade, setGrade] = useState("");
+  const [chosenStyle, setChosenStyle] = useState<PresentationStyle>("living_book");
+  const [formOpen, setFormOpen] = useState(false);
   const [show, setShow] = useState<Pres | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: ["presentations", courseId] });
   const m = useMutation({
-    mutationFn: () => gen({ data: { lessonId, language, age, count, topic, grade } }),
-    onSuccess: () => { toast.success(tr("تم توليد العرض — راجعه ثم انشره")); refresh(); },
+    mutationFn: () => gen({ data: { lessonId, language, age, count, topic, grade, style: chosenStyle } }),
+    onSuccess: () => { toast.success(tr("تم توليد العرض — راجعه ثم انشره")); setFormOpen(false); refresh(); },
     onError: (e: Error) => toast.error(message(e.message)),
   });
   const setStatus = useMutation({
@@ -339,18 +342,44 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
 
   return (
     <div className="mt-3 rounded-xl border border-border p-3 text-sm">
-      {mode === "generation" && <div className="flex flex-wrap items-center gap-2">
-        <Presentation className="size-4 text-primary" />
-        <span className="font-medium">{tr("عرض رحلة تفاعلية")}</span>
-        <select aria-label={tr("لغة التوليد")} className="h-9 rounded-md border border-input bg-background px-2" value={language} onChange={(e) => setLanguage(e.target.value as "ar" | "en" | "both")}>
-          <option value="ar">العربية</option><option value="en">English</option><option value="both">{tr("العربية والإنجليزية — العدد لكل لغة")}</option>
-        </select>
-        <label className="flex items-center gap-1">{tr("سن الطالب")}<Input className="h-9 w-16" type="number" min={4} max={22} value={age} onChange={(e) => setAge(Number(e.target.value))} /></label>
-        <label className="flex items-center gap-1">{tr("عدد الأسئلة")}<Input className="h-10 w-20" type="number" min={1} max={10} value={count} onChange={e => setCount(Number(e.target.value))} /></label>
-        <Input aria-label={tr("الصف")} placeholder={tr("الصف")} className="w-full sm:w-40" value={grade} maxLength={80} onChange={e => setGrade(e.target.value)} />
-        <Input aria-label={tr("الجزئية المطلوبة")} placeholder={tr("الجزئية المطلوبة")} className="w-full sm:w-64" value={topic} maxLength={300} onChange={e => setTopic(e.target.value)} />
-        <Button size="sm" variant="outline" onClick={() => m.mutate()} disabled={m.isPending}>{m.isPending ? tr("جارٍ التوليد…") : tr("توليد العرض")}</Button>
+      {mode === "generation" && <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Presentation className="size-4 shrink-0 text-primary" />
+          <span className="truncate font-medium">{tr("عرض رحلة تفاعلية")}</span>
+          <Badge variant="outline" className="shrink-0">{locale === "ar" ? presentationStyleInfo(chosenStyle).ar : presentationStyleInfo(chosenStyle).en}</Badge>
+        </div>
+        <Button size="sm" variant="outline" onClick={() => setFormOpen(true)}><Sparkles className="size-4" />{tr("توليد عرض")}</Button>
       </div>}
+      {mode === "generation" && <Dialog open={formOpen} onOpenChange={setFormOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md" dir={locale === "ar" ? "rtl" : "ltr"}>
+          <DialogHeader>
+            <DialogTitle>{tr("توليد عرض")}</DialogTitle>
+            <DialogDescription>{tr("اختار شكل العرض والإعدادات، وبعدها اضغط توليد.")}</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <label className="grid gap-1 text-sm font-medium">{tr("شكل العرض")}
+              <select className="h-11 rounded-md border border-input bg-background px-3" value={chosenStyle} onChange={e => setChosenStyle(e.target.value as PresentationStyle)}>
+                {PRESENTATION_STYLE_LIST.map(o => <option key={o.id} value={o.id}>{locale === "ar" ? o.ar : o.en}</option>)}
+              </select>
+              <span className="text-xs font-normal text-muted-foreground">{locale === "ar" ? presentationStyleInfo(chosenStyle).hintAr : presentationStyleInfo(chosenStyle).hintEn}</span>
+            </label>
+            <label className="grid gap-1 text-sm font-medium">{tr("لغة التوليد")}
+              <select className="h-11 rounded-md border border-input bg-background px-3" value={language} onChange={e => setLanguage(e.target.value as "ar" | "en" | "both")}>
+                <option value="ar">العربية</option><option value="en">English</option><option value="both">{tr("العربية والإنجليزية — العدد لكل لغة")}</option>
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="grid gap-1 text-sm font-medium">{tr("سن الطالب")}<Input className="h-11" type="number" min={4} max={22} value={age} onChange={e => setAge(Number(e.target.value))} /></label>
+              <label className="grid gap-1 text-sm font-medium">{tr("عدد الأسئلة")}<Input className="h-11" type="number" min={1} max={10} value={count} onChange={e => setCount(Number(e.target.value))} /></label>
+            </div>
+            <label className="grid gap-1 text-sm font-medium">{tr("الصف")}<Input className="h-11" placeholder={tr("الصف")} value={grade} maxLength={80} onChange={e => setGrade(e.target.value)} /></label>
+            <label className="grid gap-1 text-sm font-medium">{tr("الجزئية المطلوبة")}<Input className="h-11" placeholder={tr("مثال: دورة الماء فقط")} value={topic} maxLength={300} onChange={e => setTopic(e.target.value)} /></label>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => m.mutate()} disabled={m.isPending}><Sparkles className="size-4" />{m.isPending ? tr("جارٍ التوليد…") : tr("توليد العرض")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
       {mine.map((p) => (
         <div key={p.id} className="mt-2 flex flex-wrap items-center gap-2">
           <Badge variant="outline">{p.language === "ar" ? "AR" : "EN"}</Badge>
