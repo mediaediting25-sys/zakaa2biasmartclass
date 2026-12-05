@@ -4,6 +4,7 @@ import { Megaphone, Eye, EyeOff, Trash2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { formatDayTime } from "@/lib/date-format";
 import {
   untypedMessages,
   messageAudiences,
@@ -259,7 +260,7 @@ export function MessagesManager({ userId }: { userId: string }) {
                   <Badge variant={m.kind === "warning" ? "destructive" : "secondary"}>{kindLabels[m.kind]}</Badge>
                   <Badge variant="outline">{m.audience === "user" ? `${audienceLabels.user}: ${m.recipient_label ?? ""}` : audienceLabels[m.audience]}</Badge>
                   <span className="text-xs text-muted-foreground" dir="ltr">
-                    {new Date(m.created_at).toLocaleString("ar-EG")}
+                    <span dir="ltr">{formatDayTime(m.created_at, true)}</span>
                   </span>
                   {!m.active && <span className="text-xs text-muted-foreground">{tr("موقوفة")}</span>}
                 </div>
