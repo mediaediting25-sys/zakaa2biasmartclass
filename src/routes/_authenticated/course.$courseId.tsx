@@ -107,13 +107,13 @@ const statusLabel: Record<string, string> = {
   });
 
   const c = cur.data;
-  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "reports" | "attendance">("files");
+  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "students">("files");
+  const [studentView, setStudentView] = useState<"reports" | "attendance">("reports");
   const tabs: { id: typeof tab; label: string }[] = [
     { id: "files", label: tr("الملفات والمواد") },
     { id: "pacing", label: tr("خطة الدراسة") },
     { id: "questions", label: tr("الأسئلة والأنشطة") },
-    { id: "reports", label: tr("تقارير الطلاب") },
-    { id: "attendance", label: tr("الحضور والغياب") },
+    { id: "students", label: tr("الطلاب") },
   ];
   return (
     <AppShell
@@ -223,12 +223,21 @@ const statusLabel: Record<string, string> = {
         {c && <AssessmentWorkspace courseId={courseId} curriculum={c} refresh={refresh} />}
       </div>
 
-      <div className={tab === "reports" ? "" : "hidden"}>
-        <StudentReports courseId={courseId} />
-      </div>
-
-      <div className={tab === "attendance" ? "" : "hidden"}>
-        <AttendancePanel courseId={courseId} />
+      <div className={tab === "students" ? "" : "hidden"}>
+        <div role="tablist" aria-label={tr("الطلاب")} className="mb-5 inline-flex flex-wrap gap-1 rounded-xl border border-border p-1">
+          {(["reports", "attendance"] as const).map((view) => (
+            <button key={view} type="button" role="tab" aria-selected={studentView === view} onClick={() => setStudentView(view)}
+              className={"rounded-lg px-4 py-2 text-sm font-bold transition-colors " + (studentView === view ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+              {view === "reports" ? tr("تقارير الطلاب") : tr("الحضور والغياب")}
+            </button>
+          ))}
+        </div>
+        <div className={studentView === "reports" ? "" : "hidden"}>
+          <StudentReports courseId={courseId} />
+        </div>
+        <div className={studentView === "attendance" ? "" : "hidden"}>
+          <AttendancePanel courseId={courseId} />
+        </div>
       </div>
     </AppShell>
   );
