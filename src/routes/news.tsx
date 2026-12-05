@@ -3,6 +3,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { SiteHeader } from "@/components/SiteHeader";
 import { publicPlatformOptions } from "@/lib/platform";
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 
 export const Route = createFileRoute("/news")({
   loader: ({ context }) => context.queryClient.ensureQueryData(publicPlatformOptions),
@@ -25,7 +26,7 @@ function NewsPage() {
     <div className="space-y-8">{data.news.map(n => <article key={n.id} className="border-b border-border pb-8">
       <span className="text-sm text-primary">{tr(n.category === "update" ? "تحديثات المنصة" : "أخبار التعليم")}</span>
       <h2 className="mt-2 break-words text-2xl font-bold">{locale === "ar" ? n.title_ar : n.title_en || n.title_ar}</h2>
-      <time className="mt-2 block text-sm text-muted-foreground" dateTime={n.created_at}>{new Date(n.created_at).toLocaleDateString(locale === "ar" ? "ar-EG" : "en-GB", { timeZone: "UTC" })}</time>
+      <time className="mt-2 block text-sm text-muted-foreground" dateTime={n.created_at}><span dir="ltr">{formatDay(n.created_at, locale === "ar")}</span></time>
       <p className="mt-4 whitespace-pre-wrap break-words leading-relaxed">{locale === "ar" ? n.body_ar : n.body_en || n.body_ar}</p>
     </article>)}</div>
   </main></div>;
