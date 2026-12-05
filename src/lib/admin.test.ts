@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { administrativePermissions, canManageBlock, canManageRoles, canUseAdminSection } from "./admin";
-it("gives general administration access to all ten sections", () => {
-  expect(administrativePermissions).toHaveLength(10);
+it("gives general administration access to all thirteen sections", () => {
+  expect(administrativePermissions).toHaveLength(13);
   for (const permission of administrativePermissions) expect(canUseAdminSection(false, ["general_admin"], permission)).toBe(true);
 });
 it("general administrators still cannot change or block other administrators", () => {
@@ -18,6 +18,13 @@ it("separates news administration from pricing and user administration", () => {
 });
 it("does not give an administrator any section by default", () => {
   for (const permission of administrativePermissions) expect(canUseAdminSection(false, [], permission)).toBe(false);
+});
+it("keeps the owner dashboard sections separate from each other", () => {
+  expect(canUseAdminSection(false, ["groups"], "groups")).toBe(true);
+  expect(canUseAdminSection(false, ["groups"], "students")).toBe(false);
+  expect(canUseAdminSection(false, ["students"], "reports")).toBe(false);
+  expect(canUseAdminSection(false, ["reports"], "groups")).toBe(false);
+  expect(canUseAdminSection(false, ["groups"], "messages")).toBe(false);
 });
 it("grants subjects separately and removes access when the grant is revoked", () => {
   expect(canUseAdminSection(false, ["subjects"], "subjects")).toBe(true);
