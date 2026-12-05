@@ -4,6 +4,7 @@ import { CalendarClock, Gift, Check, X, Save } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 import { PLANS } from "@/lib/plans";
 import { accessStatus, teacherAccessStatus, subscriptionEnd } from "@/lib/subscriptions";
 import { TEACHER_ACCESS_EXPIRED } from "@/lib/teacher-access";
@@ -57,7 +58,7 @@ export function SubscriptionManager({ userId }: { userId: string }) {
     const { error } = await supabase.rpc("review_teacher_renewal", { _request_id: id, _approve: false, _days: 0, _kind: "complimentary", _reason: "" });
     if (error) throw error;
   }, onSuccess: refresh, onError: () => toast.error(tr("تعذر الحفظ")) });
-  const date = (value: string) => new Date(value).toLocaleString(locale === "ar" ? "ar-EG" : "en-GB");
+  const date = (value: string) => formatDay(value, locale === "ar");
   const statusLabel = { active: tr("مدة سارية"), expired: tr("انتهت المدة"), upcoming: tr("مدة قادمة"), unset: tr("لم تُحدد مدة بعد") };
   if (data.isPending) return <p role="status">{tr("جارٍ التحميل…")}</p>;
   if (data.isError) return <p role="alert" className="text-destructive">{tr("تعذر تحميل الاشتراكات")}</p>;
@@ -123,7 +124,7 @@ export function TeacherSubscription({ userId }: { userId: string }) {
     <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><CalendarClock className="size-5 text-primary" />{tr("اشتراكي")}</h2>
     <p className={!data.data.active ? "text-destructive" : "text-primary"}>{data.data.active ? status.period?.isTrial ? tr("تجربة مجانية — 30 يومًا") : tr("مدة سارية") : labels[status.status]}</p>
     {!data.data.active && <p role="alert" className="mt-3 text-destructive">{tr(TEACHER_ACCESS_EXPIRED)}</p>}
-    {status.period && <p className="mt-2 text-sm">{PLANS.find(p => p.id === status.period?.plan_id)?.[locale].name} · {tr("نهاية المدة")}: {new Date(status.period.ends_at).toLocaleString(locale === "ar" ? "ar-EG" : "en-GB")}</p>}
+    {status.period && <p className="mt-2 text-sm">{PLANS.find(p => p.id === status.period?.plan_id)?.[locale].name} · {tr("نهاية المدة")}: <span dir="ltr">{formatDay(status.period.ends_at, locale === "ar")}</span></p>}
     {pending ? <div className="mt-3 space-y-3"><p className="text-muted-foreground">{tr("طلب التجديد قيد المراجعة")} · {tr(data.data.requests.find(r => r.status === "pending")?.billing_cycle === "yearly" ? "سنة كاملة — بسعر عشرة أشهر" : "شهر كامل")}</p><Button variant="outline" onClick={() => setPaymentOpen(true)}>{tr("طرق الاشتراك")}</Button></div> : <form className="mt-4 flex flex-wrap gap-3" onSubmit={e => { e.preventDefault(); setPaymentOpen(true); }}><select aria-label={tr("الباقة")} value={plan} onChange={e => setPlan(e.target.value)} className="min-w-0 max-w-full rounded-md border border-input bg-background p-2">{PLANS.filter(p => p.id !== "starter").map(p => <option key={p.id} value={p.id}>{p[locale].name}</option>)}</select><select aria-label={tr("دورة الاشتراك")} value={cycle} onChange={e => setCycle(e.target.value)} className="min-w-0 max-w-full rounded-md border border-input bg-background p-2"><option value="monthly">{tr("شهر كامل")}</option><option value="yearly">{tr("سنة كاملة — بسعر عشرة أشهر")}</option></select><Button type="submit" disabled={request.isPending}><CalendarClock className="size-4" />{tr("طلب تجديد الاشتراك")}</Button></form>}
     <SubscriptionPaymentDialog open={paymentOpen} onOpenChange={setPaymentOpen} planName={PLANS.find(p => p.id === (pending ? data.data.requests.find(r => r.status === "pending")?.plan_id : plan))?.[locale].name ?? ""} cycle={pending ? data.data.requests.find(r => r.status === "pending")?.billing_cycle ?? "monthly" : cycle} {...(!pending ? { onRequest: () => request.mutate() } : {})} requestPending={request.isPending} />
     {data.data.requests[0]?.status === "rejected" && !pending && <p className="mt-2 text-destructive">{tr("لم يُقبل طلب التجديد السابق")}</p>}
