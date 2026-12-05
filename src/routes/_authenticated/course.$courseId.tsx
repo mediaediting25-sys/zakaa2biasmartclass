@@ -19,6 +19,9 @@ import {
 } from "@/lib/api";
 import { processDocument, publishCourse } from "@/lib/teacher.functions";
 import { PacingPanel } from "@/components/LessonTools";
+import { untyped } from "@/lib/center-catalog";
+import { supabase } from "@/integrations/supabase/client";
+import { weekdayName } from "@/components/PlanProgress";
 import { TeacherMaterialsPanel } from "@/components/CourseMaterials";
 import { AssessmentWorkspace } from "@/components/AssessmentWorkspace";
 import { grantRetake, listCourseReports, setTeacherComment } from "@/lib/reports.functions";
@@ -103,12 +106,13 @@ const statusLabel: Record<string, string> = {
   });
 
   const c = cur.data;
-  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "reports">("files");
+  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "reports" | "attendance">("files");
   const tabs: { id: typeof tab; label: string }[] = [
     { id: "files", label: tr("الملفات والمواد") },
     { id: "pacing", label: tr("خطة الدراسة") },
     { id: "questions", label: tr("الأسئلة والأنشطة") },
     { id: "reports", label: tr("تقارير الطلاب") },
+    { id: "attendance", label: tr("الحضور والغياب") },
   ];
   return (
     <AppShell
@@ -221,6 +225,10 @@ const statusLabel: Record<string, string> = {
       <div className={tab === "reports" ? "" : "hidden"}>
         <StudentReports courseId={courseId} />
       </div>
+
+      <div className={tab === "attendance" ? "" : "hidden"}>
+        <AttendancePanel courseId={courseId} />
+      </div>
     </AppShell>
   );
 }
@@ -327,6 +335,107 @@ function StudentReports({ courseId }: { courseId: string }) {
               </form>
             </li>
           ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type AttStatus = "present" | "absent" | "late" | "excused";
+const ATT_LABELS: [AttStatus, string, string][] = [["present", "حاضر", "Present"], ["absent", "غائب", "Absent"], ["late", "متأخر", "Late"], ["excused", "بعذر", "Excused"]];
+
+function AttendancePanel({ courseId }: { courseId: string }) {
+  const { locale, message } = useI18n();
+  const ar = locale === "ar";
+  const qc = useQueryClient();
+  const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const [date, setDate] = useState(localToday);
+  const students = useQuery({
+    queryKey: ["att-students", courseId],
+    queryFn: async () => {
+      const { data: en, error } = await supabase.from("enrollments").select("student_id").eq("course_id", courseId);
+      if (error) throw error;
+      const ids = (en ?? []).map((e) => e.student_id);
+      if (!ids.length) return [] as { id: string; name: string }[];
+      const { data: pr, error: pe } = await supabase.from("profiles").select("id, full_name, email").in("id", ids);
+      if (pe) throw pe;
+      const byId = new Map((pr ?? []).map((p) => [p.id, p.full_name || p.email || ""]));
+      return ids.map((id) => ({ id, name: byId.get(id) || (ar ? "طالب" : "Student") })).sort((a, b) => a.name.localeCompare(b.name, ar ? "ar" : "en"));
+    },
+  });
+  const rows = useQuery({
+    queryKey: ["att-rows", courseId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("course_attendance").select("student_id, session_date, status").eq("course_id", courseId);
+      if (error) throw error;
+      return (data ?? []) as { student_id: string; session_date: string; status: AttStatus }[];
+    },
+  });
+  const refresh = () => qc.invalidateQueries({ queryKey: ["att-rows", courseId] });
+  const mark = useMutation({
+    mutationFn: async (v: { studentId: string; status: AttStatus | null }) => {
+      const q = v.status
+        ? await untyped.from("course_attendance").upsert({ course_id: courseId, student_id: v.studentId, session_date: date, status: v.status, updated_at: new Date().toISOString() }, { onConflict: "course_id,student_id,session_date" })
+        : await untyped.from("course_attendance").delete().eq("course_id", courseId).eq("student_id", v.studentId).eq("session_date", date);
+      if (q.error) throw new Error(q.error.message);
+    },
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(message(e.message)),
+  });
+  const allPresent = useMutation({
+    mutationFn: async () => {
+      const have = new Set((rows.data ?? []).filter((r) => r.session_date === date).map((r) => r.student_id));
+      const todo = (students.data ?? []).filter((s) => !have.has(s.id)).map((s) => ({ course_id: courseId, student_id: s.id, session_date: date, status: "present" }));
+      if (!todo.length) return;
+      const { error } = await untyped.from("course_attendance").insert(todo);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: refresh,
+    onError: (e: Error) => toast.error(message(e.message)),
+  });
+
+  const list = students.data ?? [];
+  const all = rows.data ?? [];
+  const today = new Map(all.filter((r) => r.session_date === date).map((r) => [r.student_id, r.status]));
+  const dayCount = new Set(all.map((r) => r.session_date)).size;
+  const countFor = (id: string) => {
+    const c = { present: 0, absent: 0, late: 0, excused: 0 };
+    for (const r of all) if (r.student_id === id) c[r.status]++;
+    return c;
+  };
+  return (
+    <section className="surface mt-2 rounded-2xl p-5">
+      <h2 className="mb-1 font-display text-lg font-bold">{ar ? "الحضور والغياب" : "Attendance"}</h2>
+      <p className="mb-3 text-sm text-muted-foreground">{ar ? "اختر تاريخ الحصة وسجّل حالة كل طالب. التسجيل بيتحفظ فورًا. الطالب وولي أمره بيشوفوه فقط ومش بيقدروا يعدلوا." : "Pick the session date and mark each student. It saves right away. Students and parents can only view it."}</p>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm">{ar ? "تاريخ الحصة" : "Session date"}<Input type="date" value={date} max={localToday()} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+        <span className="pb-2 text-sm text-muted-foreground">{weekdayName(date, ar)}</span>
+        <Button type="button" variant="outline" size="sm" disabled={allPresent.isPending || !list.length} onClick={() => allPresent.mutate()}>{ar ? "الكل حاضر (للي لسه متسجلش)" : "All present (unmarked)"}</Button>
+        <span className="pb-2 text-xs text-muted-foreground">{ar ? `عدد الأيام المسجلة: ${dayCount}` : `Days recorded: ${dayCount}`}</span>
+      </div>
+      {students.isLoading || rows.isLoading ? <p className="text-sm text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
+        : rows.isError ? <p role="alert" className="text-sm text-destructive">{ar ? "تعذر تحميل الحضور" : "Could not load attendance"}</p>
+        : !list.length ? <p className="text-sm text-muted-foreground">{ar ? "لا يوجد طلاب مسجلون في المقرر بعد." : "No students enrolled yet."}</p> : (
+        <ul className="divide-y divide-border">
+          {list.map((s) => {
+            const cur = today.get(s.id) ?? null;
+            const c = countFor(s.id);
+            const total = c.present + c.absent + c.late + c.excused;
+            return (
+              <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="min-w-0">
+                  <p className="break-words font-medium">{s.name}</p>
+                  <p className="text-xs text-muted-foreground">{total ? (ar ? `حاضر ${c.present} · غائب ${c.absent} · متأخر ${c.late} · بعذر ${c.excused} · نسبة الحضور ${Math.round(((c.present + c.late) / total) * 100)}%` : `Present ${c.present} · Absent ${c.absent} · Late ${c.late} · Excused ${c.excused} · ${Math.round(((c.present + c.late) / total) * 100)}% attended`) : (ar ? "لا يوجد سجل بعد" : "No record yet")}</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="group">
+                  {ATT_LABELS.map(([k, a, e]) => (
+                    <Button key={k} type="button" size="sm" variant={cur === k ? (k === "absent" ? "destructive" : "default") : "outline"} aria-pressed={cur === k} disabled={mark.isPending}
+                      onClick={() => mark.mutate({ studentId: s.id, status: cur === k ? null : k })}>{ar ? a : e}</Button>
+                  ))}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
