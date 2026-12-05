@@ -123,7 +123,7 @@ function AdminPage() {
       <ul className="mt-4 space-y-2">{visibleSections.map(p => <li key={p}>{sectionLabels[p]}</li>)}</ul>
       
     </>) : null}
-    {ready && tabs.length > 0 && <div role="tablist" className="mb-6 mt-2 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+    {ready && tabs.length > 0 && <div role="tablist" className="mb-6 mt-2 flex flex-nowrap gap-2 overflow-x-auto border-b border-border sm:flex-wrap sm:overflow-visible">
       {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} onClick={() => setTab(t.id)} className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (activeTab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>{t.label}</button>)}
     </div>}
     {ready && tabs.some(t => t.id === "overview") && <div className={activeTab === "overview" ? "" : "hidden"}><OwnerOverview /></div>}
