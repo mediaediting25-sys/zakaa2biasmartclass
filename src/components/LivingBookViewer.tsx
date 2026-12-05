@@ -6,6 +6,7 @@ import { Slider } from "@/components/ui/slider";
 import { useI18n } from "@/lib/i18n";
 import type { LessonSlide } from "@/lib/lesson-tools";
 import { resolveBookExperiment, type BookShape, type LivingBook } from "@/lib/living-book";
+import { presentationStyleInfo, type PresentationStyle } from "@/lib/presentation-styles";
 
 function Shape({ shape }: { shape: BookShape }) {
   const { x, y, width, height, radius, path } = shape;
@@ -30,8 +31,8 @@ function BookScene({ book, selected, onSelect }: { book: LivingBook; selected: s
   const visible = run ? result.visibleIds : book.steps[0]?.visibleIds ?? [];
   const meters = [{ label: tr("عناصر ظاهرة"), value: visible.length, max: book.layers.length }, { label: tr("مراحل مكتشفة"), value: visited.size, max: book.steps.length }, { label: tr("عناصر المشهد"), value: book.layers.length, max: book.layers.length }];
   return <div className="book-experiment">
-    <div className="book-run"><span>{tr("تجربة حيّة")}</span><span>{step + 1} / {book.steps.length}</span></div>
-    <div className="book-tubes" aria-live="polite">{meters.map((meter, i) => <div className={`book-tube book-tube-${i}`} key={meter.label}><div className="book-glass"><svg viewBox="0 0 30 80" aria-hidden="true"><rect x="0" y={80 - 80 * meter.value / meter.max} width="30" height={80 * meter.value / meter.max} /></svg></div><b>{meter.value} / {meter.max}</b><span>{meter.label}</span></div>)}</div>
+    <div className="book-run"><span>{tr("تجربة حيّة")}</span><span dir="ltr">{step + 1} / {book.steps.length}</span></div>
+    <div className="book-tubes" aria-live="polite">{meters.map((meter, i) => <div className={`book-tube book-tube-${i}`} key={meter.label}><div className="book-glass"><svg viewBox="0 0 30 80" aria-hidden="true"><rect x="0" y={80 - 80 * meter.value / meter.max} width="30" height={80 * meter.value / meter.max} /></svg></div><b dir="ltr">{meter.value} / {meter.max}</b><span>{meter.label}</span></div>)}</div>
     <figure className="book-figure">
       <svg viewBox="0 0 600 400" role="img" aria-label={book.caption}>
         <title>{book.caption}</title>
@@ -100,7 +101,7 @@ function Exercises({ slides, onTry }: { slides: LessonSlide[]; onTry: (index: nu
   const item = questions[index];
   if (!item) return null;
   const score = questions.filter((question, i) => answers[i] === question.slide.correctAnswer).length;
-  return <div className="book-exercises"><div className="book-score"><svg viewBox="0 0 100 100" aria-hidden="true"><circle className="book-ring-track" cx="50" cy="50" r="42" /><circle className="book-ring-value" cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${100 * score / questions.length} 100`} /></svg><strong>{score} / {questions.length}</strong><span>{tr("إجابات صحيحة")}</span></div>
+  return <div className="book-exercises"><div className="book-score"><svg viewBox="0 0 100 100" aria-hidden="true"><circle className="book-ring-track" cx="50" cy="50" r="42" /><circle className="book-ring-value" cx="50" cy="50" r="42" pathLength="100" strokeDasharray={`${100 * score / questions.length} 100`} /></svg><strong dir="ltr">{score} / {questions.length}</strong><span>{tr("إجابات صحيحة")}</span></div>
     <div className="book-chips">{questions.map((question, i) => <Button variant="outline" key={i} aria-label={tr("السؤال {0}", i + 1)} aria-pressed={index === i} className={answers[i] ? answers[i] === question.slide.correctAnswer ? "book-correct" : "book-incorrect" : ""} onClick={() => setIndex(i)}>{i + 1}</Button>)}</div>
     <h3>{item.slide.challenge}</h3><div className="book-options">{item.slide.options.map(option => <Button variant="outline" key={option} disabled={Boolean(answers[index])} className={answers[index] ? option === item.slide.correctAnswer ? "book-correct" : option === answers[index] ? "book-incorrect" : "" : ""} onClick={() => setAnswers({ ...answers, [index]: option })}>{option}</Button>)}</div>
     {answers[index] && <div className="book-note" role="status"><strong>{item.slide.correctAnswer}</strong><p>{item.slide.explanation}</p><Button variant="outline" onClick={() => onTry(item.index)}><FlaskConical className="size-4" />{tr("جرّبها في التجربة")}</Button></div>}
@@ -108,8 +109,9 @@ function Exercises({ slides, onTry }: { slides: LessonSlide[]; onTry: (index: nu
   </div>;
 }
 
-export function LivingBookViewer({ title, slides, dir, onClose }: { title: string; slides: LessonSlide[]; dir: "rtl" | "ltr"; onClose: () => void }) {
-  const { tr } = useI18n();
+export function LivingBookViewer({ title, slides, dir, style, onClose }: { title: string; slides: LessonSlide[]; dir: "rtl" | "ltr"; style?: PresentationStyle | undefined; onClose: () => void }) {
+  const { tr, locale } = useI18n();
+  const look = presentationStyleInfo(style);
   const [index, setIndex] = useState(0);
   const [menu, setMenu] = useState(false);
   const [dark, setDark] = useState(false);
@@ -148,15 +150,15 @@ export function LivingBookViewer({ title, slides, dir, onClose }: { title: strin
   };
   const completed = slides.filter((item, i) => item.challenge && answers[i] === item.correctAnswer).length;
   const total = slides.filter(item => item.challenge).length;
-  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent ref={panel} className="living-book-viewer" data-book-theme={dark ? "dark" : "light"} dir={dir} aria-describedby={undefined}>
-    <header className="book-toolbar"><BookOpen className="size-5" /><DialogTitle>{title}</DialogTitle><span className="book-label">{tr("الكتاب الحي")}</span></header>
+  return <Dialog open onOpenChange={open => { if (!open) onClose(); }}><DialogContent ref={panel} className="living-book-viewer" data-book-theme={dark ? "dark" : "light"} data-book-style={look.id} dir={dir} aria-describedby={undefined}>
+    <header className="book-toolbar"><BookOpen className="size-5" /><DialogTitle>{title}</DialogTitle><span className="book-label">{locale === "ar" ? look.ar : look.en}</span></header>
     <div className="book-scroll" onTouchStart={event => { const touch = event.touches[0]; if (touch) start.current = { x: touch.clientX, y: touch.clientY }; }} onTouchEnd={event => { const touch = event.changedTouches[0]; const origin = start.current; start.current = null; if (!touch || !origin || (event.target as HTMLElement).closest("button, [role=slider]")) return; const dx = touch.clientX - origin.x; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(touch.clientY - origin.y) * 1.5) go(index + (dx < 0 ? 1 : -1)); }}>
       <main className="living-book-spread" key={index}>
         <section className="book-page book-text">
-          <div className="book-run"><span>{tr("الكتاب الحي")}</span><span>{index + 1} / {sections.length}</span></div>
+          <div className="book-run"><span>{locale === "ar" ? look.ar : look.en}</span><span dir="ltr">{index + 1} / {sections.length}</span></div>
           <h2>{sections[index]}</h2>
           {slide ? <><div className="book-definition"><p>{slide.narrative}</p></div><ul className="book-points">{slide.points.map((point, i) => <li key={i}>{point}</li>)}</ul>{slide.livingBook && <div className="book-concepts">{slide.livingBook.layers.map(layer => <div className="book-concept" key={layer.id}><FlaskConical className="size-6" /><div><h3>{layer.label}</h3><p>{layer.description}</p></div><Button variant="outline" onClick={() => { setSelected(layer.id); panel.current?.querySelector(".book-live")?.scrollIntoView({ behavior: "instant", block: "start" }); }}>{tr("جرّب")}</Button></div>)}</div>}<Prediction slide={slide} answer={answers[index]} onAnswer={value => setAnswers({ ...answers, [index]: value })} onTry={() => { setSelected(slide.livingBook?.layers[0]?.id ?? null); panel.current?.querySelector(".book-live")?.scrollIntoView({ behavior: "instant", block: "start" }); }} /><footer className="book-source">{tr("المصدر ص")} {slide.sourcePage}: «{slide.sourceQuote}»</footer></> : <>
-            <div className="book-score"><strong>{completed} / {total}</strong><span>{tr("إجابات صحيحة")}</span></div>
+            <div className="book-score"><strong dir="ltr">{completed} / {total}</strong><span>{tr("إجابات صحيحة")}</span></div>
             {cards.length > 0 && index === slides.length ? <ul className="book-points">{cards.map((card, i) => <li key={i}>{card.front}</li>)}</ul> : null}
           </>}
         </section>
@@ -168,7 +170,7 @@ export function LivingBookViewer({ title, slides, dir, onClose }: { title: strin
     <nav className="book-pager" aria-label={tr("قائمة الأقسام")}>
       <Button variant="ghost" size="icon" onClick={() => setDark(!dark)} title={tr("تبديل الوضع الفاتح والداكن")} aria-label={tr("تبديل الوضع الفاتح والداكن")}>{dark ? <Sun className="size-5" /> : <Moon className="size-5" />}</Button>
       <Button variant="ghost" size="icon" disabled={index === 0} onClick={() => go(index - 1)} aria-label={tr("السابق")}><ChevronRight className="size-5 ltr:rotate-180" /></Button>
-      <span className="book-pager-title">{index + 1} · {sections[index]}</span>
+      <span className="book-pager-title"><span dir="ltr">{index + 1}</span> · {sections[index]}</span>
       <Button variant="ghost" size="icon" disabled={index >= sections.length - 1} onClick={() => go(index + 1)} aria-label={tr("التالي")}><ChevronLeft className="size-5 ltr:rotate-180" /></Button>
       <Button variant="ghost" size="icon" onClick={() => setMenu(!menu)} aria-expanded={menu} title={tr("قائمة الأقسام")} aria-label={tr("قائمة الأقسام")}><List className="size-5" /></Button>
       <Button variant="ghost" size="icon" onClick={toggleFull} title={tr("ملء الشاشة")} aria-label={tr("ملء الشاشة")}>{full ? <Minimize className="size-5" /> : <Maximize className="size-5" />}</Button>
