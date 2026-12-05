@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useProfile, useSession } from "@/hooks/useSession";
 import { untyped } from "@/lib/center-catalog";
 import { useI18n } from "@/lib/i18n";
+import { formatStoredDay } from "@/lib/date-format";
 import { termReport, unitsForTerm, type PlanSession, type TermReport } from "@/lib/pacing";
 
 type Audience = "teacher" | "parent";
@@ -49,7 +50,7 @@ const hoursText = (mins: number, ar: boolean) => {
 };
 
 export function PlanReportSheet({ data, ar, audience }: { data: PlanReportData; ar: boolean; audience: Audience }) {
-  const fmt = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString(ar ? "ar-EG" : "en-GB", { timeZone: "UTC", day: "numeric", month: "numeric", year: "numeric" });
+  const fmt = (d: string) => formatStoredDay(d, ar);
   const termName = (t: number) => (ar ? (t === 1 ? "الترم الأول" : "الترم الثاني") : `Term ${t}`);
   const parent = audience === "parent";
   const title = parent ? (ar ? "خطة المنهج الدراسي" : "Curriculum plan") : (ar ? "خطة المنهج وتوزيع الحصص" : "Curriculum plan and pacing");
