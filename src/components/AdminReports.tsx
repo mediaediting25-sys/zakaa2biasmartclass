@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3 } from "lucide-react";
 
 import { untyped } from "@/lib/center-catalog";
+import { formatDay } from "@/lib/date-format";
 import { useI18n } from "@/lib/i18n";
 
 type Totals = {
@@ -32,7 +33,7 @@ type ReportsPayload = { totals: Totals; by_grade: NumberRow[]; by_subject: Numbe
 export function AdminReports({ userId }: { userId: string }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
-  const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "—");
+  const date = (v: string | null) => formatDay(v, ar);
   const reports = useQuery({
     queryKey: ["admin-reports", userId],
     queryFn: async (): Promise<ReportsPayload> => {
@@ -104,7 +105,7 @@ export function AdminReports({ userId }: { userId: string }) {
                       <p className="break-words font-semibold">{t.name || (ar ? "معلم" : "Teacher")}</p>
                       <p dir="ltr" className="break-all text-start text-xs text-muted-foreground">{t.email}</p>
                     </div>
-                    <span className="text-xs text-muted-foreground">{t.ends_at ? (ar ? `اشتراك حتى ${date(t.ends_at)}` : `Subscribed to ${date(t.ends_at)}`) : ar ? "بدون اشتراك ساري" : "No active subscription"}</span>
+                    <span className="text-xs text-muted-foreground">{t.ends_at ? <>{ar ? "اشتراك حتى " : "Subscribed to "}<span dir="ltr">{date(t.ends_at)}</span></> : ar ? "بدون اشتراك ساري" : "No active subscription"}</span>
                   </div>
                   <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
                     <span>{ar ? "مقررات" : "Courses"}: <b>{t.courses}</b></span>
