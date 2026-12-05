@@ -1209,3 +1209,43 @@ line.book-shape { fill: none; stroke: currentColor; stroke-width: 3; }
 @media (prefers-reduced-motion: reduce) {
   .living-book-viewer *, .living-book-viewer *:before { animation: none !important; transition: none !important; }
 }
+
+/* Presentation styles (#12): the stored slides are identical, only the look changes.
+   Structure applies in both themes; colours are light-theme only so dark mode keeps its tokens. */
+.living-book-viewer[data-book-style="slides"],
+.living-book-viewer[data-book-style="cards"] { --book-font: 'Cairo', 'Sora', ui-sans-serif, system-ui, sans-serif; }
+
+/* Clean slides: one column, big title, tight points, smaller figure underneath. */
+.living-book-viewer[data-book-style="slides"] .living-book-spread { grid-template-columns: minmax(0, 1fr); border-width: 1px; border-color: var(--book-line); border-radius: 14px; min-height: 560px; background: var(--book-page); }
+.living-book-viewer[data-book-style="slides"] .living-book-spread:before { display: none; }
+.living-book-viewer[data-book-style="slides"] .book-page { padding: 26px 34px 30px; gap: 14px; }
+.living-book-viewer[data-book-style="slides"] .book-live { background: var(--book-paper); border-top: 1px solid var(--book-line); border-radius: 0 0 14px 14px; }
+.living-book-viewer[data-book-style="slides"] h2 { font-size: 40px; line-height: 1.2; }
+.living-book-viewer[data-book-style="slides"] .book-definition { border: 0; border-inline-start: 4px solid var(--book-blue); border-radius: 0; padding: 2px 0 2px 16px; }
+.living-book-viewer[data-book-style="slides"] .book-points { list-style: none; padding-inline-start: 0; gap: 12px; font-size: 20px; }
+.living-book-viewer[data-book-style="slides"] .book-points li { position: relative; padding-inline-start: 28px; }
+.living-book-viewer[data-book-style="slides"] .book-points li:before { content: ''; position: absolute; inset-inline-start: 4px; top: .62em; width: 10px; height: 10px; border-radius: 50%; background: var(--book-blue); }
+.living-book-viewer[data-book-style="slides"] .book-figure > svg { height: 30vh; width: auto; max-width: 100%; margin-inline: auto; aspect-ratio: 16 / 9; border-width: 1px; border-radius: 10px; }
+.living-book-viewer[data-book-style="slides"] .book-tubes { display: none; }
+
+/* Colour cards: every point becomes its own card. */
+.living-book-viewer[data-book-style="cards"] .living-book-spread { border: 0; background: transparent; box-shadow: none; }
+.living-book-viewer[data-book-style="cards"] .living-book-spread:before { display: none; }
+.living-book-viewer[data-book-style="cards"] .book-page { padding: 20px 24px 24px; gap: 14px; }
+.living-book-viewer[data-book-style="cards"] .book-live { background: transparent; }
+.living-book-viewer[data-book-style="cards"] h2 { font-size: 34px; }
+.living-book-viewer[data-book-style="cards"] .book-definition { border: 2px solid var(--book-purple); border-radius: 18px; padding: 16px 18px; background: var(--book-page); }
+.living-book-viewer[data-book-style="cards"] .book-points { list-style: none; padding-inline-start: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; font-size: 19px; }
+.living-book-viewer[data-book-style="cards"] .book-points li { border: 2px solid var(--book-line); border-radius: 18px; padding: 14px 16px; background: var(--book-page); box-shadow: 0 6px 16px #2b24401a; }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 1) { border-color: var(--book-blue); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 2) { border-color: var(--book-green); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 3) { border-color: var(--book-clay); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 4) { border-color: var(--book-yellow); }
+.living-book-viewer[data-book-style="cards"] .book-concept { border-radius: 16px; background: var(--book-page); }
+.living-book-viewer[data-book-style="cards"] .book-figure > svg { border-radius: 18px; border-width: 2px; }
+.living-book-viewer[data-book-style="cards"] .book-note { border-radius: 16px; border-width: 2px; }
+.living-book-viewer[data-book-style="cards"] .book-score { border-radius: 24px; }
+
+/* Light-theme colour overrides (dark mode keeps its own tokens). */
+.living-book-viewer[data-book-style="slides"]:not([data-book-theme="dark"]) { --book-desk: #e8eef4; --book-page: #ffffff; --book-paper: #f4f7fa; --book-line: #d8e0e8; --book-purple: #2f6fc4; }
+.living-book-viewer[data-book-style="cards"]:not([data-book-theme="dark"]) { --book-desk: #eee7f6; --book-page: #fffdfa; --book-paper: #f7f1fb; --book-line: #e2d8ee; --book-purple: #7b46b8; }
