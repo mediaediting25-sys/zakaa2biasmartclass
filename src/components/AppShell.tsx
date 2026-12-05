@@ -74,7 +74,7 @@ export function AppShell({
                 <span className="hidden sm:inline">{switchTo.label}</span>
               </Button>
             )}
-            {(role === "student" || role === "parent") && (
+            {(role === "student" || role === "parent" || homeTo === "/parent" || homeTo === "/student") && (
               <Button asChild variant="ghost" size="sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
                 <Link to="/teachers" aria-label={locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}>
                   <Users className="size-4" />
