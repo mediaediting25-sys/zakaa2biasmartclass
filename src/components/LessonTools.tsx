@@ -72,6 +72,7 @@ export function PacingPanel({ courseId }: { courseId: string }) {
   });
 
   const [term, setTerm] = useState<1 | 2>(1);
+  const [planTab, setPlanTab] = useState<"setup" | "schedule" | "copy">("setup");
   const [edits, setEdits] = useState<{ 1?: Partial<TermForm>; 2?: Partial<TermForm> }>({});
   const [infoEdit, setInfoEdit] = useState<Partial<InfoForm>>({});
   const [copyOpen, setCopyOpen] = useState(false);
@@ -157,6 +158,16 @@ export function PacingPanel({ courseId }: { courseId: string }) {
     <section className="pacing-panel surface mb-8 rounded-2xl p-5">
       <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold"><CalendarDays className="size-5 text-primary" />{ar ? "خطة المنهج" : "Curriculum plan"}</h2>
 
+      <div role="tablist" className="mb-4 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {([["setup", ar ? "إعداد الخطة" : "Setup"], ["schedule", ar ? "الجدول والمتابعة" : "Schedule"], ["copy", ar ? "نسخ وتقرير" : "Copy & report"]] as const).map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={planTab === id} onClick={() => setPlanTab(id)}
+            className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (planTab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      <div className={planTab === "setup" ? "" : "hidden"}>
       <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">{ar ? "اسم المجموعة" : "Group name"}<Input value={info.groupName} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, groupName: e.target.value })} /></label>
         <label className="text-sm">{ar ? "الصف" : "Class"}<Input value={info.className} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, className: e.target.value })} /></label>
@@ -164,11 +175,14 @@ export function PacingPanel({ courseId }: { courseId: string }) {
         <label className="text-sm">{ar ? "المادة" : "Subject"}<Input value={info.subjectName} maxLength={80} onChange={(e) => setInfoEdit({ ...infoEdit, subjectName: e.target.value })} /></label>
       </div>
 
-      <div className="mb-3 flex gap-2" dir={ar ? "rtl" : "ltr"}>
+      </div>
+
+      <div className={planTab === "copy" ? "hidden" : "mb-3 flex gap-2"} dir={ar ? "rtl" : "ltr"}>
         <button type="button" className={tab(1)} onClick={() => setTerm(1)}>{ar ? "الترم الأول" : "Term 1"}{rowFor(1) ? " ✓" : ""}</button>
         <button type="button" className={tab(2)} onClick={() => setTerm(2)}>{ar ? "الترم الثاني" : "Term 2"}{rowFor(2) ? " ✓" : ""}</button>
       </div>
 
+      <div className={planTab === "setup" ? "" : "hidden"}>
       <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
         <label className="text-sm">{ar ? "بداية الترم" : "Term start"}<Input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} required /></label>
         <label className="text-sm">{ar ? "نهاية الترم" : "Term end"}<Input type="date" value={f.end} min={f.start} onChange={(e) => set({ end: e.target.value })} required /></label>
@@ -204,7 +218,10 @@ export function PacingPanel({ courseId }: { courseId: string }) {
         {sameDates && <p className="text-sm text-amber-500 sm:col-span-2 lg:col-span-3">{ar ? "حدد بداية ونهاية الترم الحقيقية (النهاية لازم تبقى بعد البداية)" : "Set the real term start and end dates (end must be after start)"}</p>}
         <div className="sm:col-span-2 lg:col-span-3"><Button type="submit" disabled={m.isPending || !f.unitIds.length || sameDates}>{m.isPending ? (ar ? "جارٍ الحساب…" : "Calculating…") : ar ? `احسب واحفظ الترم ${term === 1 ? "الأول" : "الثاني"}` : `Calculate and save term ${term}`}</Button></div>
       </form>
+      </div>
 
+      <div className={planTab === "schedule" ? "" : "hidden"}>
+      {!(report && report.units.length > 0) && <p className="text-sm text-muted-foreground">{ar ? "لا يوجد جدول لهذا الترم بعد. احسب واحفظ الخطة من تبويب إعداد الخطة." : "No schedule for this term yet. Calculate and save the plan from the Setup tab."}</p>}
       {report && report.units.length > 0 && (
         <div className="pacing-schedule mt-4 max-h-[28rem] overflow-auto rounded-xl border border-border">
           <p className="border-b border-border p-2 text-sm text-muted-foreground">
@@ -231,9 +248,12 @@ export function PacingPanel({ courseId }: { courseId: string }) {
           </table>
         </div>
       )}
+      </div>
 
+      <div className={planTab === "copy" ? "" : "hidden"}>
+      {!(terms.data && terms.data.length > 0) && <p className="text-sm text-muted-foreground">{ar ? "احفظ خطة ترم أولًا ليظهر النسخ والتقرير." : "Save a term plan first to copy it or build a report."}</p>}
       {terms.data && terms.data.length > 0 && (
-        <div className="mt-4 rounded-xl border border-border p-3">
+        <div className="rounded-xl border border-border p-3">
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={() => setCopyOpen(!copyOpen)}><Copy className="me-2 size-4" />{ar ? "انسخ الخطة لمجموعات تانية" : "Copy plan to other groups"}</Button>
             <PlanReport courseId={courseId} />
@@ -253,6 +273,7 @@ export function PacingPanel({ courseId }: { courseId: string }) {
           )}
         </div>
       )}
+      </div>
     </section>
   );
 }
