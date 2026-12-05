@@ -80,7 +80,7 @@ function TeachersPage() {
         _name: dName || null, _place: dPlace || null, _days: days.length ? days : null, _from_hour: fromHour, _only_free: onlyFree,
       });
       if (error) throw new Error(error.message);
-      return (data ?? []) as { teacher_id: string; centers: { id: string; name: string }[]; groups: TeacherGroup[] }[];
+      return (data ?? []) as { teacher_id: string; centers: { id: string; name: string; address?: string; area?: string; governorate?: string }[]; groups: TeacherGroup[] }[];
     },
   });
   const found = new Map((search.data ?? []).map((t) => [t.teacher_id, t]));
@@ -262,21 +262,38 @@ function TeachersPage() {
                 )}
                 {(() => {
                   const gs = found.get(l.teacher_id)?.groups ?? [];
-                  if (!gs.length) return null;
+                  if (!gs.length) return search.isSuccess ? <p className="mt-3 text-xs text-muted-foreground">{ar ? "لم يحدد مواعيده بعد" : "Schedule not set yet"}</p> : null;
                   const sum = groupSummary(gs);
-                  const cName = (id: string | null) => found.get(l.teacher_id)?.centers.find((c) => c.id === id)?.name ?? "";
+                  const tc = found.get(l.teacher_id)?.centers ?? [];
+                  const blocks: { key: string; title: string; sub: string; items: TeacherGroup[] }[] = [];
+                  const online = gs.filter((g) => g.mode === "online");
+                  const inPerson = gs.filter((g) => g.mode === "in_person");
+                  if (online.length) blocks.push({ key: "online", title: ar ? "أونلاين" : "Online", sub: "", items: online });
+                  if (inPerson.length) blocks.push({ key: "in_person", title: ar ? "حضوري" : "In person", sub: "", items: inPerson });
+                  for (const cid of Array.from(new Set(gs.filter((g) => g.mode === "center").map((g) => g.center_id)))) {
+                    const c = tc.find((x) => x.id === cid);
+                    blocks.push({ key: `c:${cid}`, title: c?.name || (ar ? "سنتر" : "Center"), sub: c ? [c.address, c.area, governorateLabel(c.governorate ?? "", locale)].filter(Boolean).join(" · ") : "", items: gs.filter((g) => g.mode === "center" && g.center_id === cid) });
+                  }
                   return (
                     <div className="mt-3 text-xs">
                       <p className="font-semibold text-foreground">{ar ? `${sum.count} ${sum.count === 1 ? "مجموعة" : "مجموعات"} · ${sum.freeSeats} مكان فاضي` : `${sum.count} group(s) · ${sum.freeSeats} free seat(s)`}</p>
-                      <ul className="mt-1 space-y-1">
-                        {gs.map((g) => (
-                          <li key={g.id} className="rounded-md border border-border p-2">
-                            <span className="font-semibold text-foreground">{g.mode === "online" ? (ar ? "أونلاين" : "Online") : g.mode === "in_person" ? (ar ? "حضوري" : "In person") : cName(g.center_id) || (ar ? "سنتر" : "Center")}{g.label ? ` · ${g.label}` : ""}</span>
-                            <span className="block text-muted-foreground">{daysText(g.weekdays, ar)} · {hoursText(g.start_hour, g.end_hour, ar)}</span>
-                            <span className={seatState(g) === "full" ? "font-semibold text-destructive" : "font-semibold text-green-600"}>{seatState(g) === "full" ? (ar ? "مكتمل" : "Full") : ar ? `${g.seats_free} مكان فاضي من ${g.seats_total}` : `${g.seats_free} free of ${g.seats_total}`}</span>
-                          </li>
+                      <div className="mt-1 space-y-2">
+                        {blocks.map((b) => (
+                          <div key={b.key} className="rounded-md border border-border p-2">
+                            <p className="break-words font-semibold text-foreground">{b.title}</p>
+                            {b.sub && <p className="break-words text-muted-foreground">{b.sub}</p>}
+                            <ul className="mt-1 space-y-1">
+                              {b.items.map((g) => (
+                                <li key={g.id} className="border-t border-border/60 pt-1">
+                                  {g.label && <span className="font-semibold text-foreground">{g.label} · </span>}
+                                  <span className="text-muted-foreground">{daysText(g.weekdays, ar)} · {hoursText(g.start_hour, g.end_hour, ar)}</span>
+                                  <span className={"block " + (seatState(g) === "full" ? "font-semibold text-destructive" : "font-semibold text-green-600")}>{seatState(g) === "full" ? (ar ? "مكتمل" : "Full") : ar ? `${g.seats_free} مكان فاضي من ${g.seats_total}` : `${g.seats_free} free of ${g.seats_total}`}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
                         ))}
-                      </ul>
+                      </div>
                     </div>
                   );
                 })()}
