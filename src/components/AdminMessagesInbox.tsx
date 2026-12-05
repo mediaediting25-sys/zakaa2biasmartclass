@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Megaphone } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 import { untypedMessages, type AdminMessage, type MessageKind } from "@/lib/admin-messages";
 import { Badge } from "./ui/badge";
 
@@ -69,7 +70,7 @@ export function AdminMessagesInbox({ audience }: { audience: "teachers" | "stude
               </Badge>
               {m.audience === "user" && <Badge variant="outline">{tr("رسالة خاصة لك")}</Badge>}
               <span className="text-xs text-muted-foreground" dir="ltr">
-                {new Date(m.created_at).toLocaleDateString("ar-EG")}
+                <span dir="ltr">{formatDay(m.created_at, true)}</span>
               </span>
             </div>
             <p className="mt-2 whitespace-pre-wrap break-words text-sm">{m.body}</p>
