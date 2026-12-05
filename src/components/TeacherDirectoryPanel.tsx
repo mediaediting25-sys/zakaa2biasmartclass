@@ -18,6 +18,15 @@ import { publicCentersOptions, centerAreas, untyped } from "@/lib/center-catalog
 
 const MAX_CENTERS = 10;
 
+const GRADE_GROUPS: { title: [string, string]; items: [string, string][] }[] = [
+  { title: ["رياض الأطفال", "Kindergarten"], items: [["KG1", "KG1"], ["KG2", "KG2"]] },
+  { title: ["الابتدائي", "Primary"], items: [["الصف الأول الابتدائي", "Primary 1"], ["الصف الثاني الابتدائي", "Primary 2"], ["الصف الثالث الابتدائي", "Primary 3"], ["الصف الرابع الابتدائي", "Primary 4"], ["الصف الخامس الابتدائي", "Primary 5"], ["الصف السادس الابتدائي", "Primary 6"]] },
+  { title: ["الإعدادي", "Preparatory"], items: [["الصف الأول الإعدادي", "Prep 1"], ["الصف الثاني الإعدادي", "Prep 2"], ["الصف الثالث الإعدادي", "Prep 3"]] },
+  { title: ["الثانوي", "Secondary"], items: [["الصف الأول الثانوي", "Secondary 1"], ["الصف الثاني الثانوي", "Secondary 2"], ["الصف الثالث الثانوي", "Secondary 3"]] },
+];
+const GRADE_LABELS = GRADE_GROUPS.flatMap((g) => g.items.map((i) => i[0]));
+const gradeTokens = (v: string) => v.split(/[,،·]/).map((x) => x.trim()).filter(Boolean);
+
 export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId: string; courses: { id: string; title: string }[]; coursesTab?: ReactNode }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
@@ -159,6 +168,14 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const myGroups = useQuery({
+    queryKey: ["my-groups", userId],
+    queryFn: async () => {
+      const { data, error } = await untyped.from("teacher_groups").select("id, mode, center_id, group_label, weekdays, start_hour, end_hour, seats_total, seats_free").eq("teacher_id", userId).order("created_at");
+      if (error) throw error;
+      return ((data ?? []) as any[]).map((g) => ({ ...g, label: g.group_label, weekdays: (g.weekdays ?? []) as number[] }));
+    },
+  });
   const [tabSel, setTabSel] = useState<"courses" | "requests" | "profile" | "centers" | "groups" | null>(null);
   const tab = tabSel ?? (requests.data?.length ? "requests" : "courses");
   const tabs: { id: "courses" | "requests" | "profile" | "centers" | "groups"; label: string }[] = [
@@ -171,6 +188,12 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
   const show = (id: string) => (tab === id ? "" : "hidden");
   return (
     <div className="mt-2">
+      {myGroups.isSuccess && myGroups.data.length === 0 && tab !== "groups" && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary/10 p-3 text-sm">
+          <span>{ar ? "أضف مواعيدك (الأيام والساعات والأماكن) ليراها الطلاب والزوار في بطاقتك." : "Add your schedule (days, hours, places) so students and visitors see it on your card."}</span>
+          <Button type="button" size="sm" onClick={() => setTabSel("groups")}>{ar ? "إضافة المواعيد" : "Add schedule"}</Button>
+        </div>
+      )}
       <div role="tablist" className="mb-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
         {tabs.map((t) => (
           <button
@@ -233,7 +256,34 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
           {photoPath && <Button type="button" variant="outline" onClick={() => setPhotoPath(null)}>{ar ? "إزالة الصورة" : "Remove photo"}</Button>}
         </div>
         <Input placeholder={ar ? "الاسم الظاهر" : "Display name"} value={name} onChange={(e) => setName(e.target.value)} required />
-        <Input placeholder={ar ? "الصفوف (مثال: الصف الأول الثانوي)" : "Grades taught"} value={grades} onChange={(e) => setGrades(e.target.value)} />
+        <fieldset className="grid gap-2 text-sm">
+          <legend className="mb-1 font-semibold">{ar ? "المراحل والصفوف التي أدرّسها" : "Grades I teach"}</legend>
+          {(() => {
+            const toks = gradeTokens(grades);
+            const picked = GRADE_LABELS.filter((l) => toks.includes(l));
+            const legacy = toks.filter((t) => !GRADE_LABELS.includes(t));
+            const write = (nextPicked: string[], nextLegacy: string[]) => setGrades([...GRADE_LABELS.filter((l) => nextPicked.includes(l)), ...nextLegacy].join("، "));
+            return (
+              <>
+                {GRADE_GROUPS.map((g) => (
+                  <div key={g.title[0]} className="flex flex-wrap items-center gap-2">
+                    <span className="w-28 shrink-0 text-xs text-muted-foreground">{ar ? g.title[0] : g.title[1]}</span>
+                    {g.items.map(([label, en]) => {
+                      const on = picked.includes(label);
+                      return <Button key={label} type="button" size="sm" variant={on ? "default" : "outline"} aria-pressed={on} onClick={() => write(on ? picked.filter((x) => x !== label) : [...picked, label], legacy)}>{ar ? label.replace("الصف ", "") : en}</Button>;
+                    })}
+                  </div>
+                ))}
+                {legacy.length > 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    {ar ? "نص قديم محفوظ: " : "Older text kept: "}<b>{legacy.join("، ")}</b>{" "}
+                    <Button type="button" size="sm" variant="ghost" onClick={() => write(picked, [])}>{ar ? "مسح" : "Clear"}</Button>
+                  </p>
+                )}
+              </>
+            );
+          })()}
+        </fieldset>
         <Textarea rows={2} placeholder={ar ? "نبذة قصيرة عنك" : "Short bio"} value={bio} onChange={(e) => setBio(e.target.value)} />
         <div className="flex flex-wrap gap-1.5">
           {(catalog.data ?? []).map((s) => {
