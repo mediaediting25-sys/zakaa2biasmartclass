@@ -15,6 +15,7 @@ import { untyped } from "@/lib/center-catalog";
 import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
 import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 import { LivingBookViewer } from "@/components/LivingBookViewer";
+import { PRESENTATION_STYLE_LIST, presentationStyleInfo, type PresentationStyle } from "@/lib/presentation-styles";
 import { PlanReport } from "@/components/PlanReport";
 import { planItemKey, weekdayName } from "@/components/PlanProgress";
 
@@ -279,13 +280,13 @@ export function PacingPanel({ courseId }: { courseId: string }) {
   );
 }
 
-type Pres = { id: string; lesson_id: string; language: string; title: string; slides: unknown; status: string; published_at: string | null };
+type Pres = { id: string; lesson_id: string; language: string; title: string; slides: unknown; status: string; published_at: string | null; style?: string | null };
 
 export function usePresentations(courseId: string) {
   return useQuery({
     queryKey: ["presentations", courseId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("lesson_presentations").select("id, lesson_id, language, title, slides, status, published_at").eq("course_id", courseId);
+      const { data, error } = await untyped.from("lesson_presentations").select("id, lesson_id, language, title, slides, status, published_at, style").eq("course_id", courseId);
       if (error) throw error;
       return (data ?? []) as Pres[];
     },
@@ -293,7 +294,7 @@ export function usePresentations(courseId: string) {
 }
 
 export function LessonPresentationTools({ courseId, lessonId, presentations, mode = "generation" }: { courseId: string; lessonId: string; presentations: Pres[]; mode?: "generation" | "review" | "history" }) {
-  const { tr, message } = useI18n();
+  const { tr, locale, message } = useI18n();
   const qc = useQueryClient();
   const gen = useServerFn(generatePresentation);
   const [language, setLanguage] = useState<"ar" | "en" | "both">("ar");
@@ -325,6 +326,14 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
     onSuccess: () => { toast.success(tr("تم حذف العرض")); refresh(); },
     onError: () => toast.error(tr("تعذر حذف العرض. ألغِ نشره أولًا")),
   });
+  const setStyle = useMutation({
+    mutationFn: async ({ id, style }: { id: string; style: PresentationStyle }) => {
+      const { error } = await untyped.from("lesson_presentations").update({ style }).eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    onSuccess: () => { toast.success(tr("تم حفظ شكل العرض")); refresh(); },
+    onError: (e: Error) => toast.error(e.message),
+  });
   const mine = presentations.filter(p => p.lesson_id === lessonId && (mode === "history" ? p.status === "published" || !!p.published_at : mode === "review" ? p.status !== "published" && !p.published_at : false));
   if (mode !== "generation" && !mine.length) return null;
 
@@ -347,6 +356,9 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
           <Badge variant="outline">{p.language === "ar" ? "AR" : "EN"}</Badge>
           <span className="min-w-0 flex-1 truncate">{p.title}</span>
           <Badge variant={p.status === "published" ? "default" : "secondary"}>{p.status === "published" ? tr("منشور") : tr("يحتاج مراجعة")}</Badge>
+          <select aria-label={tr("شكل العرض")} title={tr("شكل العرض")} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={presentationStyleInfo(p.style).id} disabled={setStyle.isPending} onChange={(e) => setStyle.mutate({ id: p.id, style: e.target.value as PresentationStyle })}>
+            {PRESENTATION_STYLE_LIST.map((option) => <option key={option.id} value={option.id}>{locale === "ar" ? option.ar : option.en}</option>)}
+          </select>
           <Button size="sm" variant="outline" onClick={() => setShow(p)}>{tr("عرض")}</Button>
           {p.status !== "published" && <Button size="icon" variant="outline" title={tr("حذف العرض")} aria-label={tr("حذف العرض")} disabled={remove.isPending} onClick={() => { if (window.confirm(tr("هل تريد حذف هذا العرض نهائيًا؟"))) remove.mutate(p.id); }}><Trash2 className="size-4" /></Button>}
           <Button size="sm" onClick={() => setStatus.mutate({ id: p.id, status: p.status === "published" ? "draft" : "published" })}>
@@ -354,13 +366,13 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
           </Button>
         </div>
       ))}
-      {show && <SlideViewer title={show.title} slides={readSlides(show.slides)} dir={show.language === "ar" ? "rtl" : "ltr"} onClose={() => setShow(null)} />}
+      {show && <SlideViewer title={show.title} slides={readSlides(show.slides)} style={presentationStyleInfo(show.style).id} dir={show.language === "ar" ? "rtl" : "ltr"} onClose={() => setShow(null)} />}
     </div>
   );
 }
 
-export function SlideViewer({ title, slides, dir, onClose }: { title: string; slides: LessonSlide[]; dir: "rtl" | "ltr"; onClose: () => void }) {
-  if (slides.some(slide => slide.livingBook)) return <LivingBookViewer title={title} slides={slides} dir={dir} onClose={onClose} />;
+export function SlideViewer({ title, slides, dir, style, onClose }: { title: string; slides: LessonSlide[]; dir: "rtl" | "ltr"; style?: PresentationStyle | undefined; onClose: () => void }) {
+  if (slides.some(slide => slide.livingBook)) return <LivingBookViewer title={title} slides={slides} dir={dir} style={style} onClose={onClose} />;
   return <LegacySlideViewer title={title} slides={slides} dir={dir} onClose={onClose} />;
 }
 
