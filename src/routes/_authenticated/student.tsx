@@ -1,4 +1,5 @@
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -82,7 +83,7 @@ function CourseActivities({ courseId }: { courseId: string }) {
                   <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
                     <div className="min-w-0 flex-1">
                       <div className="break-words">{displayActivityTitle(a.title)}</div>
-                      <div className="mt-0.5 text-xs text-muted-foreground"><span dir="ltr">{at.score} / {at.max_score}</span> · {new Date(at.submitted_at!).toLocaleDateString(locale)}</div>
+                      <div className="mt-0.5 text-xs text-muted-foreground"><span dir="ltr">{at.score} / {at.max_score}</span> · <span dir="ltr">{formatDay(at.submitted_at, locale === "ar")}</span></div>
                     </div>
                     {retake ? (
                       <Button asChild size="sm"><Link to="/play/$activityId" params={{ activityId: a.id }}>{tr("ابدأ")}</Link></Button>
@@ -182,7 +183,7 @@ function StudentHome() {
             {attempts.map((a) => (
               <li key={a.id} className="space-y-1">
                 <div className="flex justify-between">
-                  <span>{new Date(a.started_at).toLocaleDateString(locale)}</span>
+                  <span dir="ltr">{formatDay(a.started_at, locale === "ar")}</span>
                   <span>{a.score} / {a.max_score}</span>
                 </div>
                 {(a as any).teacher_comment && (
