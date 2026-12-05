@@ -21,6 +21,7 @@ export function SiteHeader() {
   const { data: role } = useRole(user);
   const { data: profile } = useProfile(user);
   const roleLabel: Record<string, string> = { teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر"), admin: tr("مدير") };
+  const teachersLabel = locale === "ar" ? "المدرسون المتاحون" : "Available teachers";
   const navigate = useNavigate();
   const pathname = useLocation({ select: (l) => l.pathname });
   const queryClient = useQueryClient();
@@ -46,15 +47,15 @@ export function SiteHeader() {
           {pathname !== "/" && <BackButton />}
           <InstallButton />
           <ThemeToggle />
-          <Button asChild variant="ghost" size="sm">
+          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm"><Link to="/teachers">{locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}</Link></Button>
+          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/teachers">{teachersLabel}</Link></Button>
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link to="/pricing">{tr("الباقات والأسعار")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm"><Link to="/news">{tr("الأخبار")}</Link></Button>
-          <Button variant="ghost" size="sm" onClick={toggleLocale} aria-label={t("nav.language")} title={t("nav.language")}>
+          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/news">{tr("الأخبار")}</Link></Button>
+          <Button variant="ghost" size="sm" className="shrink-0" onClick={toggleLocale} aria-label={t("nav.language")} title={t("nav.language")}>
             <Languages className="size-4" />
             <span className="hidden sm:inline">{t("nav.language")}</span>
           </Button>
@@ -66,7 +67,7 @@ export function SiteHeader() {
                 <span className="font-medium">{profile?.full_name || user.email}</span>
                 {role && <span className="ms-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{roleLabel[role]}</span>}
               </span>
-              <Button asChild size="sm">
+              <Button asChild size="sm" className="shrink-0 whitespace-nowrap">
                 <Link to={homeForRole(role)}>{t("nav.dashboard")}</Link>
               </Button>
               <Button variant="ghost" size="sm" onClick={signOut} aria-label={t("nav.signOut")}>
@@ -75,13 +76,19 @@ export function SiteHeader() {
             </>
           ) : (
             !loading && (
-              <Button asChild size="sm">
+              <Button asChild size="sm" className="shrink-0 whitespace-nowrap">
                 <Link to="/auth">{t("nav.signIn")}</Link>
               </Button>
             )
           )}
         </div>
       </div>
+      <nav aria-label={locale === "ar" ? "روابط الموقع" : "Site links"} className="mx-auto mt-2 flex w-full max-w-6xl gap-2 overflow-x-auto px-3 pb-1 sm:hidden">
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/teachers">{teachersLabel}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/pricing">{tr("الباقات والأسعار")}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/news">{tr("الأخبار")}</Link></Button>
+      </nav>
       {announcement && <p className="border-t border-border bg-secondary px-4 py-2 text-center text-sm text-secondary-foreground break-words">{announcement}</p>}
     </header>
   );
