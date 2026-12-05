@@ -58,6 +58,7 @@ function TeachersPage() {
   const { data: roles } = useRoles(user);
   const teacherParent = role === "teacher" && !!roles?.includes("parent");
   const [openFor, setOpenFor] = useState<string | null>(null);
+  const [openBio, setOpenBio] = useState<string[]>([]);
   const [mode, setMode] = useState<TeacherMode | null>(null);
   const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
   const [area, setArea] = useState<string | null>(areaParam ?? null);
@@ -232,7 +233,7 @@ function TeachersPage() {
             </p>
           ) : (
             shown.map((l) => (
-              <article key={l.teacher_id} className="surface flex flex-col rounded-2xl p-5">
+              <article key={l.teacher_id} className="surface flex h-full flex-col rounded-2xl p-5">
                 <div className="flex items-center gap-3">
                   <TeacherPhoto path={l.photo_path} name={l.display_name} />
                   <div>
@@ -240,7 +241,14 @@ function TeachersPage() {
                     {l.grade_levels && <p className="text-xs text-muted-foreground">{l.grade_levels}</p>}
                   </div>
                 </div>
-                {l.bio && <p className="mt-3 text-sm text-muted-foreground">{l.bio}</p>}
+                {l.bio && (() => {
+                  const long = l.bio.length > 120;
+                  const open = openBio.includes(l.teacher_id);
+                  return <>
+                    <p className={"mt-3 text-sm text-muted-foreground" + (long && !open ? " line-clamp-3" : "")}>{l.bio}</p>
+                    {long && <button type="button" onClick={() => setOpenBio(open ? openBio.filter((id) => id !== l.teacher_id) : [...openBio, l.teacher_id])} className="mt-1 self-start text-xs font-semibold text-primary hover:underline">{open ? (ar ? "أقل" : "Show less") : (ar ? "المزيد" : "More")}</button>}
+                  </>;
+                })()}
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {l.subjects.map((s) => (
                     <Badge key={s} variant="secondary">{subjectLabel(s, locale, catalog.data)}</Badge>
