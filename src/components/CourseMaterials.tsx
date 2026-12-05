@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
 import { MAX_UPLOAD_BYTES } from "@/lib/api";
@@ -28,17 +29,60 @@ function useMaterials(courseId: string) {
   });
 }
 
-async function openMaterial(m: Material) {
-  if (m.link_url) { window.open(m.link_url, "_blank", "noopener"); return; }
-  if (!m.storage_path) return;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 60);
-  if (error) { toast.error(error.message); return; }
-  window.open(data.signedUrl, "_blank", "noopener");
+type Viewer = { kind: "frame" | "image" | "video" | "audio"; src: string; external: string; note?: string };
+
+export function embedUrl(raw: string): { src: string; known: boolean } {
+  let u: URL;
+  try { u = new URL(raw); } catch { return { src: raw, known: false }; }
+  const host = u.hostname.replace(/^www\./, "");
+  const seg = u.pathname.split("/").filter(Boolean);
+  if (host === "youtu.be" && seg[0]) return { src: `https://www.youtube-nocookie.com/embed/${seg[0]}`, known: true };
+  if (host === "youtube.com" || host === "m.youtube.com") {
+    const id = u.searchParams.get("v") ?? (["shorts", "embed", "live"].includes(seg[0] ?? "") ? seg[1] : undefined);
+    const list = u.searchParams.get("list");
+    if (id) return { src: `https://www.youtube-nocookie.com/embed/${id}`, known: true };
+    if (list && seg[0] === "playlist") return { src: `https://www.youtube-nocookie.com/embed/videoseries?list=${list}`, known: true };
+  }
+  if (host === "vimeo.com" && /^\d+$/.test(seg[0] ?? "")) return { src: `https://player.vimeo.com/video/${seg[0]}`, known: true };
+  if (host === "docs.google.com") {
+    const i = seg.indexOf("d");
+    const id = i >= 0 ? seg[i + 1] : undefined;
+    if (id && seg[0] === "presentation") return { src: `https://docs.google.com/presentation/d/${id}/embed?start=false&loop=false`, known: true };
+    if (id && seg[0] === "document") return { src: `https://docs.google.com/document/d/${id}/preview`, known: true };
+    if (id && seg[0] === "spreadsheets") return { src: `https://docs.google.com/spreadsheets/d/${id}/preview`, known: true };
+  }
+  if (host === "drive.google.com" && seg[0] === "file" && seg[1] === "d" && seg[2]) return { src: `https://drive.google.com/file/d/${seg[2]}/preview`, known: true };
+  return { src: raw, known: false };
+}
+
+async function viewerFor(m: Material): Promise<Viewer | null> {
+  if (m.link_url) {
+    const e = embedUrl(m.link_url);
+    return { kind: "frame", src: e.src, external: m.link_url, ...(e.known ? {} : { note: "link" }) };
+  }
+  if (!m.storage_path) return null;
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 3600);
+  if (error) { toast.error(error.message); return null; }
+  const url = data.signedUrl;
+  const name = (m.file_name ?? m.storage_path).toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|svg)$/.test(name)) return { kind: "image", src: url, external: url };
+  if (/\.(mp4|webm|mov|m4v|ogv)$/.test(name)) return { kind: "video", src: url, external: url };
+  if (/\.(mp3|wav|m4a|ogg|aac)$/.test(name)) return { kind: "audio", src: url, external: url };
+  if (/\.pdf$/.test(name)) return { kind: "frame", src: url, external: url };
+  if (/\.(pptx?|docx?|xlsx?)$/.test(name)) return { kind: "frame", src: `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}`, external: url, note: "office" };
+  return { kind: "frame", src: url, external: url };
 }
 
 function MaterialRow({ m, children }: { m: Material; children?: React.ReactNode }) {
-  const { tr } = useI18n();
+  const { tr, locale } = useI18n();
+  const ar = locale === "ar";
   const Icon = KIND_ICON[m.kind as Kind] ?? BookOpen;
+  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [opening, setOpening] = useState(false);
+  const open = async () => {
+    setOpening(true);
+    try { setViewer(await viewerFor(m)); } finally { setOpening(false); }
+  };
   return (
     <li className="material-row flex flex-wrap items-center gap-2 rounded-xl border border-border p-3">
       <Icon className="size-5 shrink-0 text-primary" />
@@ -47,8 +91,36 @@ function MaterialRow({ m, children }: { m: Material; children?: React.ReactNode 
         {m.description && <p className="text-sm text-muted-foreground">{m.description}</p>}
       </div>
       <Badge variant="outline">{tr(KIND_LABEL[m.kind as Kind] ?? "درس")}</Badge>
-      <Button size="sm" variant="outline" onClick={() => openMaterial(m)}><ExternalLink className="size-4" />{tr("فتح")}</Button>
+      <Button size="sm" variant="outline" disabled={opening} onClick={open}><ExternalLink className="size-4" />{tr("فتح")}</Button>
       {children}
+      <Dialog open={!!viewer} onOpenChange={(v) => { if (!v) setViewer(null); }}>
+        <DialogContent className="flex h-[90vh] w-[95vw] max-w-5xl flex-col gap-3 p-4">
+          <DialogHeader>
+            <DialogTitle className="truncate pe-6">{m.title}</DialogTitle>
+            <DialogDescription className="sr-only">{m.title}</DialogDescription>
+          </DialogHeader>
+          {viewer && (
+            <>
+              <div className="min-h-0 flex-1 overflow-hidden rounded-lg border border-border bg-black/5">
+                {viewer.kind === "image" ? <img src={viewer.src} alt={m.title} className="mx-auto h-full w-full object-contain" />
+                  : viewer.kind === "video" ? <video src={viewer.src} controls className="h-full w-full" />
+                  : viewer.kind === "audio" ? <div className="grid h-full place-items-center p-6"><audio src={viewer.src} controls className="w-full" /></div>
+                  : <iframe src={viewer.src} title={m.title} className="h-full w-full border-0" allow="fullscreen; autoplay; encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+                <span>
+                  {viewer.note === "link" ? (ar ? "لو الموقع مش بيظهر هنا، افتحه في تبويب جديد." : "If the site does not show here, open it in a new tab.")
+                    : viewer.note === "office" ? (ar ? "لو الملف مش بيظهر، حمّله من الزر." : "If the file does not show, download it with the button.")
+                    : ""}
+                </span>
+                <Button asChild size="sm" variant="outline">
+                  <a href={viewer.external} target="_blank" rel="noopener noreferrer"><ExternalLink className="size-4" />{viewer.note === "office" ? (ar ? "تحميل الملف" : "Download file") : (ar ? "فتح في تبويب جديد" : "Open in new tab")}</a>
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </li>
   );
 }
