@@ -5,6 +5,7 @@ import { Fragment, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { untyped } from "@/lib/center-catalog";
 import { useI18n } from "@/lib/i18n";
+import { formatStoredDay } from "@/lib/date-format";
 import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 
 /** Weekday name for a yyyy-mm-dd date (UTC, same as the plan dates). */
@@ -36,7 +37,7 @@ export function PlanProgress({ courseId, studentId }: { courseId: string; studen
       return data as PlanView;
     },
   });
-  const fmt = (d: string) => `${weekdayName(d, ar)} ${new Date(d + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" })}`;
+  const fmt = (d: string) => `${weekdayName(d, ar)} ${formatStoredDay(d, ar)}`;
   const data = q.data;
   const current = data ? (data.terms.find((t) => t.term === (term ?? data.terms[0]?.term)) ?? null) : null;
   const doneSet = new Set((data?.done ?? []).filter((x) => current && x.term === current.term).map((x) => x.item_key));
@@ -124,7 +125,7 @@ function AttendanceView({ courseId, studentId }: { courseId: string; studentId?:
               <ul className="max-h-72 divide-y divide-border overflow-auto rounded-xl border border-border text-sm">
                 {rows.map((r) => (
                   <li key={r.session_date} className="flex items-center justify-between gap-2 p-2">
-                    <span>{weekdayName(r.session_date, ar)} {new Date(r.session_date + "T00:00:00Z").toLocaleDateString(locale, { timeZone: "UTC" })}</span>
+                    <span>{weekdayName(r.session_date, ar)} {formatStoredDay(r.session_date, ar)}</span>
                     <span className={r.status === "absent" ? "font-semibold text-destructive" : r.status === "late" ? "font-semibold text-amber-600" : "font-semibold text-green-600"}>{(ATT_TEXT[r.status] ?? [r.status, r.status])[ar ? 0 : 1]}</span>
                   </li>
                 ))}
