@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireLiveAccount } from "@/lib/live-account-middleware";
 import { buildPlan, unitsForTerm } from "./pacing";
 import { requireTeacherAccess } from "./teacher-access";
+import { PRESENTATION_STYLES } from "./presentation-styles";
 
 export const saveCoursePlan = createServerFn({ method: "POST" }).middleware([requireLiveAccount])
   .inputValidator((d: unknown) => z.object({ courseId: z.string().uuid(), start: z.string().date(), end: z.string().date(), perPeriod: z.number().int().min(1).max(30), period: z.enum(["week", "month"]), reviewPerUnit: z.boolean() }).refine(d => d.end >= d.start && d.perPeriod <= (d.period === "week" ? 7 : 30), "Invalid plan dates or frequency").parse(d))
@@ -23,7 +24,7 @@ export const saveCoursePlan = createServerFn({ method: "POST" }).middleware([req
   });
 
 export const generatePresentation = createServerFn({ method: "POST" }).middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ lessonId: z.string().uuid(), language: z.enum(["ar", "en", "both"]), age: z.number().int().min(4).max(22), count: z.number().int().min(1).max(10).default(3), topic: z.string().trim().max(300).default(""), grade: z.string().trim().max(80).default("") }).parse(d))
+  .inputValidator((d: unknown) => z.object({ lessonId: z.string().uuid(), language: z.enum(["ar", "en", "both"]), age: z.number().int().min(4).max(22), count: z.number().int().min(1).max(10).default(3), topic: z.string().trim().max(300).default(""), grade: z.string().trim().max(80).default(""), style: z.enum(PRESENTATION_STYLES).default("living_book") }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: lesson } = await context.supabase.from("lessons").select("course_id").eq("id", data.lessonId).maybeSingle();
     if (!lesson) throw new Error("الدرس غير موجود");
@@ -35,7 +36,7 @@ export const generatePresentation = createServerFn({ method: "POST" }).middlewar
     const rows = [];
     for (const language of languages) {
       const result = await buildPresentation(context.supabase, data.lessonId, language, data.age, data);
-      rows.push({ lesson_id: data.lessonId, course_id: result.courseId, language, title: result.title, slides: result.slides, created_by: context.userId, status: "draft" as const });
+      rows.push({ lesson_id: data.lessonId, course_id: result.courseId, language, title: result.title, slides: result.slides, created_by: context.userId, status: "draft" as const, style: data.style });
     }
     const { data: saved, error } = await context.supabase.from("lesson_presentations").insert(rows).select("id");
     if (error) throw error;
