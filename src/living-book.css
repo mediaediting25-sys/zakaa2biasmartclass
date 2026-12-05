@@ -117,3 +117,67 @@
   .book-pager-title { font-size: 14px; padding-inline: 2px; }
 }
 @media (prefers-reduced-motion: reduce) { .living-book-viewer *, .living-book-viewer *::before { transition: none; animation: none; } }
+
+/* ── Presentation styles (#12). The stored slides are identical; only the look changes.
+   Structure applies in both themes; colours are light-theme only so dark mode keeps its own tokens. ── */
+.living-book-viewer[data-book-style="slides"],
+.living-book-viewer[data-book-style="cards"] { font-family: "Inter", "Segoe UI", system-ui, sans-serif; }
+
+.living-book-viewer[data-book-style="slides"] .living-book-spread,
+.living-book-viewer[data-book-style="cards"] .living-book-spread { grid-template-columns: minmax(0, 1fr); min-height: 560px; }
+.living-book-viewer[data-book-style="slides"] .living-book-spread::before,
+.living-book-viewer[data-book-style="cards"] .living-book-spread::before { display: none; }
+
+/* Clean slides: one column, small figure on top, large title, tight points. */
+.living-book-viewer[data-book-style="slides"] .living-book-spread { border-width: 1px; border-radius: 14px; }
+.living-book-viewer[data-book-style="slides"] .book-live { background: var(--book-paper); border-top: 1px solid var(--book-border); }
+.living-book-viewer[data-book-style="slides"] .book-page { gap: 14px; padding: 24px 32px 28px; }
+.living-book-viewer[data-book-style="slides"] .book-page h2 { font-size: 40px; letter-spacing: -0.01em; }
+.living-book-viewer[data-book-style="slides"] .book-page p,
+.living-book-viewer[data-book-style="slides"] .book-points { font-size: 20px; line-height: 1.6; }
+.living-book-viewer[data-book-style="slides"] .book-definition { border: 0; border-inline-start: 4px solid var(--book-plum); border-radius: 0; padding: 2px 0 2px 0; padding-inline-start: 16px; }
+.living-book-viewer[data-book-style="slides"] .book-points { list-style: none; padding-inline-start: 0; gap: 12px; }
+.living-book-viewer[data-book-style="slides"] .book-points li { position: relative; padding-inline-start: 28px; }
+.living-book-viewer[data-book-style="slides"] .book-points li::before { content: ""; position: absolute; inset-inline-start: 4px; top: 0.62em; width: 10px; height: 10px; border-radius: 50%; background: var(--book-plum); }
+.living-book-viewer[data-book-style="slides"] .book-figure svg { height: 30vh; width: auto; max-width: 100%; margin-inline: auto; aspect-ratio: 16 / 9; border-width: 1px; border-radius: 10px; }
+.living-book-viewer[data-book-style="slides"] .book-experiment { gap: 12px; }
+.living-book-viewer[data-book-style="slides"] .book-tubes { display: none; }
+
+/* Colour cards: the points become cards, the explanation sits in its own card. */
+.living-book-viewer[data-book-style="cards"] .living-book-spread { border: 0; background: transparent; box-shadow: none; }
+.living-book-viewer[data-book-style="cards"] .book-page { padding: 20px 22px 24px; gap: 14px; }
+.living-book-viewer[data-book-style="cards"] .book-live { background: transparent; }
+.living-book-viewer[data-book-style="cards"] .book-page h2 { font-size: 34px; }
+.living-book-viewer[data-book-style="cards"] .book-page p,
+.living-book-viewer[data-book-style="cards"] .book-points { font-size: 19px; line-height: 1.55; }
+.living-book-viewer[data-book-style="cards"] .book-definition { border: 2px solid var(--book-plum); border-radius: 18px; padding: 16px 18px; background: var(--book-paper); }
+.living-book-viewer[data-book-style="cards"] .book-points { list-style: none; padding-inline-start: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.living-book-viewer[data-book-style="cards"] .book-points li { border: 2px solid var(--book-border); border-radius: 18px; padding: 14px 16px; background: var(--book-paper); box-shadow: 0 6px 16px oklch(0.3 0.03 300 / 10%); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 1) { border-color: var(--book-blue); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 2) { border-color: var(--book-green); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 3) { border-color: var(--book-clay); }
+.living-book-viewer[data-book-style="cards"] .book-points li:nth-child(4n + 4) { border-color: var(--book-gold); }
+.living-book-viewer[data-book-style="cards"] .book-figure svg { border-radius: 18px; border-width: 2px; border-color: var(--book-plum); }
+.living-book-viewer[data-book-style="cards"] .book-note { border-radius: 16px; border-width: 2px; }
+.living-book-viewer[data-book-style="cards"] .book-concepts { display: grid; gap: 10px; }
+.living-book-viewer[data-book-style="cards"] .book-concept { border: 2px solid var(--book-border); border-radius: 16px; padding: 12px 14px; background: var(--book-paper); }
+.living-book-viewer[data-book-style="cards"] .book-concept h3 { font-size: 19px; }
+.living-book-viewer[data-book-style="cards"] .book-score { border-radius: 24px; width: auto; height: auto; padding: 22px 34px; }
+
+/* Light-theme colour overrides (dark mode keeps its own tokens). */
+.living-book-viewer[data-book-style="slides"]:not([data-book-theme="dark"]) {
+  --book-background: oklch(0.93 0.008 250);
+  --book-paper: oklch(1 0 0);
+  --book-paper-alt: oklch(0.985 0.004 250);
+  --book-border: oklch(0.88 0.01 250);
+  --book-plum: oklch(0.45 0.14 255);
+  --book-note: oklch(0.95 0.03 255);
+  --book-shadow: 0 12px 32px oklch(0.3 0.02 250 / 16%);
+}
+.living-book-viewer[data-book-style="cards"]:not([data-book-theme="dark"]) {
+  --book-background: oklch(0.95 0.025 305);
+  --book-paper: oklch(0.995 0.006 305);
+  --book-border: oklch(0.88 0.02 305);
+  --book-plum: oklch(0.52 0.16 320);
+  --book-shadow: 0 12px 32px oklch(0.3 0.03 305 / 16%);
+}
