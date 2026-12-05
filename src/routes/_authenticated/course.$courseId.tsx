@@ -297,8 +297,8 @@ function StudentReports({ courseId }: { courseId: string }) {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant={Number(r.score) / Number(r.maxScore || 1) >= 0.5 ? "default" : "destructive"}>
-                    {r.score ?? 0} / {r.maxScore ?? 0}
+                  <Badge variant={Number(r.maxScore) > 0 && Number(r.score ?? 0) / Number(r.maxScore) >= 0.5 ? "default" : "destructive"}>
+                    <span dir="ltr">{Number(r.maxScore) > 0 ? `${r.score ?? 0} / ${r.maxScore}` : `${r.score ?? 0}`}</span>
                   </Badge>
                   <Button size="sm" variant="outline" onClick={() => setOpen(open === r.id ? null : r.id)}>
                     {open === r.id ? tr("إخفاء الإجابات") : tr("عرض الإجابات")}
