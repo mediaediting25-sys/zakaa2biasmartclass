@@ -1,4 +1,5 @@
 import { useI18n } from "@/lib/i18n";
+import { formatDay } from "@/lib/date-format";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -283,7 +284,7 @@ function StudentReports({ courseId }: { courseId: string }) {
                 <div>
                   <p className="font-semibold">{r.studentName === "طالب" ? tr("طالب") : r.studentName}</p>
                   <p className="text-sm text-muted-foreground">
-                    {r.activityTitle} · {r.submittedAt ? new Date(r.submittedAt).toLocaleDateString(locale) : ""}
+                    {r.activityTitle} · {r.submittedAt ? <span dir="ltr">{formatDay(r.submittedAt, locale === "ar")}</span> : ""}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
