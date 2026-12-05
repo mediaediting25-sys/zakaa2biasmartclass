@@ -5,6 +5,9 @@ import { useState } from "react";
 import { Ban, RotateCcw, ShieldCheck, Users, Search } from "lucide-react";
 import { toast } from "sonner";
 
+import { AdminGroups } from "@/components/AdminGroups";
+import { AdminPeople } from "@/components/AdminPeople";
+import { AdminReports } from "@/components/AdminReports";
 import { OwnerOverview } from "@/components/OwnerOverview";
 import { PendingCleanupButton } from "@/components/PendingCleanupButton";
 import { PlatformEditors } from "@/components/PlatformEditors";
@@ -49,6 +52,7 @@ function AdminPage() {
     pricing: tr("إدارة الأسعار والباقات"), news: tr("إدارة الأخبار والتحديثات"),
     settings: tr("إدارة النصوص والإعدادات"), subscriptions: tr("إدارة الاشتراكات والمدد المجانية"),
     subjects: tr("إدارة المواد الدراسية"), centers: tr("إدارة السناتر"), messages: tr("رسائل الإدارة"),
+    groups: tr("المجموعات"), students: tr("الطلاب وأولياء الأمور"), reports: tr("التقارير"),
   };
   const access = useQuery({ queryKey: ["admin-access", user?.id], refetchInterval: 5_000, refetchOnWindowFocus: "always", queryFn: async () => {
     const { data, error } = await supabase.rpc("is_platform_owner");
@@ -98,6 +102,9 @@ function AdminPage() {
   const ready = !access.isPending && !access.isError && !permissions.isPending && !permissions.isError && !!user;
   const tabs: { id: string; label: string }[] = !ready ? [] : [
     ...(canUseAdminSection(access.data === true, mine, "general_admin") ? [{ id: "overview", label: tr("نظرة عامة") }] : []),
+    ...(visibleSections.includes("groups") ? [{ id: "groups", label: tr("المجموعات") }] : []),
+    ...(visibleSections.includes("students") ? [{ id: "students", label: tr("الطلاب وأولياء الأمور") }] : []),
+    ...(visibleSections.includes("reports") ? [{ id: "reports", label: tr("التقارير") }] : []),
     ...(manageUsers || manageRoles ? [{ id: "users", label: tr("المستخدمون والأدوار") }] : []),
     ...(visibleSections.includes("pricing") ? [{ id: "pricing", label: tr("الأسعار والباقات") }] : []),
     ...(visibleSections.includes("subscriptions") ? [{ id: "subscriptions", label: tr("الاشتراكات") }] : []),
@@ -120,6 +127,9 @@ function AdminPage() {
       {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} onClick={() => setTab(t.id)} className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (activeTab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>{t.label}</button>)}
     </div>}
     {ready && tabs.some(t => t.id === "overview") && <div className={activeTab === "overview" ? "" : "hidden"}><OwnerOverview /></div>}
+    {ready && user && visibleSections.includes("groups") && <div className={activeTab === "groups" ? "" : "hidden"}><AdminGroups userId={user.id} /></div>}
+    {ready && user && visibleSections.includes("students") && <div className={activeTab === "students" ? "" : "hidden"}><AdminPeople userId={user.id} /></div>}
+    {ready && user && visibleSections.includes("reports") && <div className={activeTab === "reports" ? "" : "hidden"}><AdminReports userId={user.id} /></div>}
     {ready && (manageUsers || manageRoles) && <div className={activeTab === "users" ? "" : "hidden"}>
       {users.isPending ? <p role="status">{tr("جارٍ التحميل…")}</p> : users.isError ? <p role="alert" className="text-destructive">{tr("هذه الصفحة متاحة لمديري المنصة فقط")}</p> : <>
       <div className="admin-stats surface mb-6 flex flex-wrap gap-6 p-5">
