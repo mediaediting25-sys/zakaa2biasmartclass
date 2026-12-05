@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { GraduationCap, UserRound } from "lucide-react";
 
 import { untyped } from "@/lib/center-catalog";
+import { formatDay } from "@/lib/date-format";
 import { useI18n } from "@/lib/i18n";
 import { Input } from "./ui/input";
 
@@ -38,7 +39,7 @@ type StudentReport = {
 function StudentDetail({ studentId, onBack }: { studentId: string; onBack: () => void }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
-  const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "—");
+  const date = (v: string | null) => formatDay(v, ar);
   const report = useQuery({
     queryKey: ["admin-student-report", studentId],
     queryFn: async (): Promise<StudentReport> => {
@@ -68,7 +69,7 @@ function StudentDetail({ studentId, onBack }: { studentId: string; onBack: () =>
           <div className="min-w-0">
             <h3 className="break-words font-display text-xl font-bold">{report.data.student.name || (ar ? "طالب" : "Student")}</h3>
             <p dir="ltr" className="break-all text-start text-sm text-muted-foreground">{report.data.student.email}</p>
-            <p className="text-xs text-muted-foreground">{ar ? "على المنصة منذ" : "On the platform since"} {date(report.data.student.created_at)}</p>
+            <p className="text-xs text-muted-foreground">{ar ? "على المنصة منذ" : "On the platform since"} <span dir="ltr">{date(report.data.student.created_at)}</span></p>
           </div>
 
           <h4 className="mb-2 mt-5 font-semibold">{ar ? "المقررات والنتائج" : "Courses and results"}</h4>
@@ -106,7 +107,7 @@ function StudentDetail({ studentId, onBack }: { studentId: string; onBack: () =>
                     <p className="text-xs text-muted-foreground">{a.course}</p>
                   </div>
                   <span>{ar ? "النتيجة" : "Score"}: <b>{a.score ?? "—"}{a.max_score ? ` / ${a.max_score}` : ""}</b></span>
-                  <span className="text-muted-foreground">{date(a.submitted_at)}</span>
+                  <span className="text-muted-foreground" dir="ltr">{date(a.submitted_at)}</span>
                 </li>
               ))}
             </ul>
@@ -138,7 +139,7 @@ export function AdminPeople({ userId }: { userId: string }) {
   const [view, setView] = useState<"students" | "parents">("students");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
-  const date = (v: string | null) => (v ? new Date(v).toLocaleDateString(ar ? "ar-EG" : "en-GB") : "—");
+  const date = (v: string | null) => formatDay(v, ar);
   const people = useQuery({
     queryKey: ["admin-people", userId],
     queryFn: async (): Promise<PeoplePayload> => {
@@ -216,7 +217,7 @@ export function AdminPeople({ userId }: { userId: string }) {
                           <span>{ar ? "مقررات" : "Courses"}: <b>{s.courses}</b></span>
                           <span>{ar ? "معلمون" : "Teachers"}: <b>{s.teachers}</b></span>
                           <span>{ar ? "نتيجة" : "Average"}: <b>{s.percentage === null ? "—" : `${s.percentage}%`}</b></span>
-                          <span className="text-muted-foreground">{s.last_submitted ? (ar ? `آخر محاولة ${date(s.last_submitted)}` : `Last ${date(s.last_submitted)}`) : ar ? "بدون محاولات" : "No attempts"}</span>
+                          <span className="text-muted-foreground">{s.last_submitted ? <>{ar ? "آخر محاولة " : "Last "}<span dir="ltr">{date(s.last_submitted)}</span></> : ar ? "بدون محاولات" : "No attempts"}</span>
                         </button>
                       </li>
                     ))}
