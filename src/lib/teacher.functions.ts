@@ -293,7 +293,7 @@ export const publishAssessment = createServerFn({ method: "POST" })
 /** Generate an educational illustration for a question; it returns to draft for teacher review. */
 export const setQuestionImage = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ questionId: z.string().uuid(), remove: z.boolean().optional() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ questionId: z.string().uuid(), remove: z.boolean().optional(), hint: z.string().trim().max(300).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const { data: q, error } = await context.supabase.from("questions").select("course_id, status, stem, image_path, correct_answer, explanation").eq("id", data.questionId).single();
     if (error || !q) throw new Error("السؤال غير موجود");
@@ -316,14 +316,14 @@ export const setQuestionImage = createServerFn({ method: "POST" })
             schema: { type: "object", additionalProperties: false, required: ["scene"], properties: { scene: { type: "string" } } },
             effort: "low",
             system:
-              "You write prompts for an image generator that illustrates school questions. Reply with ONE English scene description of 25 to 50 words: concrete objects, characters and setting that show the IDEA of the question (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). Describe only what is visible. Never include any words, letters, numbers, labels or writing in the scene. Do not name the answer as a caption.",
-            user: `Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
+              "You write prompts for an image generator that illustrates school questions. Reply with ONE English scene description of 25 to 50 words: concrete objects, characters and setting that show the IDEA of the question (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). Describe only what is visible. Never include any words, letters, numbers, labels or writing in the scene. Do not name the answer as a caption. If the user message contains a TEACHER IDEA, base the scene on it first (translate it to English) and use the question only for context.",
+            user: `${data.hint ? `TEACHER IDEA: ${data.hint}\n` : ""}Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
           });
           scene = typeof out.scene === "string" ? out.scene.trim().slice(0, 600) : "";
         } catch (e) {
           console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
         }
-        const subject = scene || `An educational scene about: ${q.stem}`;
+        const subject = scene || (data.hint ? `An educational scene showing: ${data.hint}` : `An educational scene about: ${q.stem}`);
         image = await generateQuestionImage(
           `${subject}. Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. Purely visual picture with no text: no letters, no words, no numbers, no captions, no signs, no writing anywhere.`,
         );
