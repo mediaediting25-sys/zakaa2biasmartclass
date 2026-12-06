@@ -519,6 +519,18 @@ const english: Record<string, string> = {
   "عدد الأماكن الكلي من 0 إلى 500": "Total seats must be from 0 to 500",
   "الأماكن الفاضية لازم تكون بين 0 والعدد الكلي": "Free seats must be between 0 and the total",
   "اختر السنتر": "Choose the center",
+  "النشر لمجموعات": "Publish to groups",
+  "اختر المجموعات التي تشاهد «{0}».": "Choose the groups that see \u00ab{0}\u00bb.",
+  "اختر المجموعات التي تشاهد هذا المحتوى.": "Choose the groups that see this content.",
+  "بلا طلاب": "No students",
+  "لا توجد مجموعات في هذا المقرر.": "This course has no groups yet.",
+  "مفيش مجموعة فيها طلاب. وزّع الطلاب على المجموعات من تبويب الطلاب أولًا.": "No group has students yet. Split the students into groups from the Students tab first.",
+  "{0} طالب بدون مجموعة لن يشاهدوا المحتوى حتى تضيفهم لمجموعة.": "{0} students without a group will not see this content until you add them to a group.",
+  "جارٍ النشر…": "Publishing…",
+  "نشر": "Publish",
+  "تعذر تحميل المجموعات": "Could not load the groups",
+  "لمجموعة: {0}": "For: {0}",
+  "منشور لمجموعة: {0}": "Published to: {0}",
 };
 
 export function translateUi(locale: Locale, text: string, ...values: (string | number)[]) {
