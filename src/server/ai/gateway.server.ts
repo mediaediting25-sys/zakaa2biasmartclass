@@ -1,9 +1,12 @@
 // Server-only AI adapter. Never import this file from browser code.
 //
 // Provider chain, in order:
-//   1. Google Gemini  - the primary. Also the only provider used for PDF/OCR input, embeddings and image generation.
+//   1. Google Gemini  - the primary. Also the only provider used for PDF/OCR input and embeddings.
 //   2. OpenRouter     - OpenAI-compatible chat completions, free model by default.
 //   3. Cloudflare Workers AI - last resort, free daily allowance.
+//
+// Image generation tries Gemini first and falls back to Cloudflare's flux-1-schnell, which reuses the same
+// Cloudflare account and token as the text fallback.
 //
 // The facade only falls through when a provider is unavailable or refuses the request (missing key, quota,
 // auth, model gone, 5xx). A request that a provider rejects for its content stops the chain only after every
@@ -18,6 +21,7 @@ const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_MODEL_DEFAULT = "google/gemma-4-31b-it:free";
 
 const CLOUDFLARE_MODEL_DEFAULT = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const CLOUDFLARE_IMAGE_MODEL_DEFAULT = "@cf/black-forest-labs/flux-1-schnell";
 
 export class AiError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -389,12 +393,58 @@ export async function embed(texts: string[]): Promise<number[][]> {
   return out;
 }
 
+/** Cloudflare flux-1-schnell: the free image fallback. It answers with base64 JPEG, the same shape as Gemini. */
+async function cloudflareImage(prompt: string): Promise<{ base64: string; mimeType: string }> {
+  const account = process.env["CLOUDFLARE_ACCOUNT_ID"]?.trim();
+  const token = process.env["CLOUDFLARE_AI_TOKEN"]?.trim();
+  if (!account || !token) throw new AiError("إعداد Cloudflare AI غير مضبوط على الخادم", 503);
+  const model = process.env["CLOUDFLARE_IMAGE_MODEL"]?.trim() || CLOUDFLARE_IMAGE_MODEL_DEFAULT;
+  const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      // Four steps keeps one illustration near 43 neurons, so the free daily allowance still covers about 230.
+      body: JSON.stringify({ prompt: prompt.slice(0, 2000), steps: 4 }),
+      signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
+    });
+  } catch {
+    throw new AiError("تعذر الاتصال بـ Cloudflare AI", 504);
+  }
+  const raw = await res.text();
+  if (!res.ok) {
+    const status = res.status === 402 || res.status === 429 ? 429 : res.status;
+    throw new AiError(
+      status === 429 ? "حصة Cloudflare AI اليومية انتهت" : `Cloudflare AI رفض طلب الصورة (${res.status})`,
+      status,
+    );
+  }
+  let body: { result?: { image?: unknown }; success?: boolean };
+  try { body = JSON.parse(raw) as typeof body; } catch { throw new AiError("وصل رد غير صالح من Cloudflare AI", 502); }
+  const image = typeof body.result?.image === "string" ? body.result.image.trim() : "";
+  if (!image) throw new AiError("لم يُرجع Cloudflare AI صورة", 502);
+  return { base64: image, mimeType: "image/jpeg" };
+}
+
+/**
+ * Generate a question illustration. Gemini is the primary; when it is unavailable or out of quota the call
+ * falls through to Cloudflare. A content refusal stops here, because another provider would refuse it too.
+ */
 export async function generateQuestionImage(prompt: string): Promise<{ base64: string; mimeType: string }> {
-  const body = await request<Generated>(IMAGE_MODEL, "generateContent", {
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
-  });
-  const image = parts(body).find(p => p.inlineData?.mimeType.startsWith("image/"))?.inlineData;
-  if (!image?.data || !["image/png", "image/jpeg", "image/webp"].includes(image.mimeType)) throw new AiError("لم يرجع Gemini صورة صالحة", 502);
-  return { base64: image.data, mimeType: image.mimeType };
+  try {
+    const body = await request<Generated>(IMAGE_MODEL, "generateContent", {
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { responseModalities: ["TEXT", "IMAGE"] },
+    });
+    const image = parts(body).find(p => p.inlineData?.mimeType.startsWith("image/"))?.inlineData;
+    if (!image?.data || !["image/png", "image/jpeg", "image/webp"].includes(image.mimeType)) throw new AiError("لم يرجع Gemini صورة صالحة", 502);
+    return { base64: image.data, mimeType: image.mimeType };
+  } catch (error) {
+    if (!providerUnavailable(error)) throw error;
+    console.warn("Gemini image generation unavailable, trying Cloudflare", {
+      status: error instanceof AiError ? error.status : 0,
+    });
+    return cloudflareImage(prompt);
+  }
 }
