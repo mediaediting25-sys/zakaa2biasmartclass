@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { assessmentSection } from "@/lib/assessment";
 import { supabase } from "@/integrations/supabase/client";
 import { LessonPresentationTools, usePresentations } from "./LessonTools";
 import { ManualQuestionForm } from "./ManualQuestionForm";
+import { GroupPublishDialog, groupPublishError, publishedToNames, useCourseGroups, useGroupPublications } from "./GroupPublish";
 
 type Curriculum = Awaited<ReturnType<typeof loadCurriculum>>;
 export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseId: string; curriculum: Curriculum; refresh: () => void }) {
@@ -46,7 +47,16 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
     onSuccess: r => { setWarnings(r.warnings); toast.success(tr("تم توليد {0} سؤال موثّق للمراجعة", r.created)); refresh(); setReviewFilter("needs"); setTab("review"); },
     onError: (e: Error) => toast.error(message(e.message)),
   });
-  const publication = useMutation({ mutationFn: (a: { activityId: string; publish: boolean }) => publish({ data: a }), onSuccess: refresh, onError: (e: Error) => toast.error(message(e.message)) });
+  const qc = useQueryClient();
+  const groupsQ = useCourseGroups(courseId);
+  const groups = groupsQ.data?.groups ?? [];
+  const pubsQ = useGroupPublications(courseId, groups.length > 0);
+  const [picking, setPicking] = useState<{ activityId: string; title: string } | null>(null);
+  const publication = useMutation({
+    mutationFn: (a: { activityId: string; publish: boolean; groupIds?: string[] }) => publish({ data: { activityId: a.activityId, publish: a.publish, ...(a.groupIds ? { groupIds: a.groupIds } : {}) } }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["group-publications", courseId] }); },
+    onError: (e: Error) => toast.error(groupPublishError(message(e.message), locale === "ar")),
+  });
   const approve = useMutation({ mutationFn: (a: { id: string; status: "approved" | "rejected" }) => setItemStatus("questions", a.id, a.status), onSuccess: refresh, onError: (e: Error) => toast.error(message(e.message)) });
   const tabs = [
     { id: "presentations", label: "العروض" },
@@ -61,11 +71,12 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
   const renderBatches = () => <div className="space-y-5">
     {!batches().length && <p className="py-8 text-muted-foreground">{tr("لا توجد دفعات هنا بعد.")}</p>}
     {batches().map(a => <article key={a.id} className="surface p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">{a.title}</h3><p className="text-sm text-muted-foreground"><span dir="ltr">{formatDayTime(a.created_at, locale === "ar")}</span> · {questionList(a.id).length} {tr("سؤال")} · {a.target_age ? `${tr("سن الطالب")}: ${a.target_age}` : ""}</p>{a.target_topic && <p className="text-sm">{a.target_topic}</p>}</div><div className="flex flex-wrap items-center gap-2">{a.status !== "published" && <Button size="icon" variant="outline" title={tr("حذف الدفعة")} aria-label={tr("حذف الدفعة")} disabled={batchDeletion.isPending} onClick={() => { if (window.confirm(tr("هل تريد حذف هذه الدفعة نهائيًا مع {0} سؤال؟", questionList(a.id).length))) batchDeletion.mutate(a.id); }}><Trash2 className="size-4" /></Button>}<Button disabled={publication.isPending} onClick={() => publication.mutate({ activityId: a.id, publish: a.status !== "published" })}>{a.status === "published" ? tr("إلغاء النشر") : needsReview(a) ? tr("نشر للطلاب") : tr("إعادة النشر")}</Button></div></div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-bold">{a.title}</h3><p className="text-sm text-muted-foreground"><span dir="ltr">{formatDayTime(a.created_at, locale === "ar")}</span> · {questionList(a.id).length} {tr("سؤال")} · {a.target_age ? `${tr("سن الطالب")}: ${a.target_age}` : ""}</p>{a.target_topic && <p className="text-sm">{a.target_topic}</p>}{a.status === "published" && groups.length > 0 && publishedToNames(pubsQ.data, groups, a.id).length > 0 && <p className="text-xs text-muted-foreground">{tr("منشور لمجموعة: {0}", publishedToNames(pubsQ.data, groups, a.id).join("، "))}</p>}</div><div className="flex flex-wrap items-center gap-2">{a.status !== "published" && <Button size="icon" variant="outline" title={tr("حذف الدفعة")} aria-label={tr("حذف الدفعة")} disabled={batchDeletion.isPending} onClick={() => { if (window.confirm(tr("هل تريد حذف هذه الدفعة نهائيًا مع {0} سؤال؟", questionList(a.id).length))) batchDeletion.mutate(a.id); }}><Trash2 className="size-4" /></Button>}<Button disabled={publication.isPending} onClick={() => { if (a.status === "published") publication.mutate({ activityId: a.id, publish: false }); else if (groups.length) setPicking({ activityId: a.id, title: a.title }); else publication.mutate({ activityId: a.id, publish: true }); }}>{a.status === "published" ? tr("إلغاء النشر") : needsReview(a) ? tr("نشر للطلاب") : tr("إعادة النشر")}</Button></div></div>
       <details open={needsReview(a)}><summary className="cursor-pointer py-2 font-medium">{tr("عرض الأسئلة")}</summary><ul className="space-y-3">{questionList(a.id).map(q => <li key={q.id} className="question-review-card surface p-4"><div className="flex flex-wrap justify-between gap-2"><p className="font-medium">{q.stem}</p><Badge variant="secondary">{tr(q.status === "published" ? "منشور" : q.status === "approved" ? "معتمد" : q.status === "rejected" ? "مرفوض" : "يحتاج مراجعة")}</Badge></div><ul className="mt-2 list-inside list-disc text-sm">{(Array.isArray(q.options) ? q.options : []).map((o, i) => <li key={i}>{String(o)}</li>)}</ul><p className="mt-2 text-sm text-primary">{tr("الإجابة الصحيحة")}: {String((q.correct_answer as { value?: unknown } | null)?.value ?? "")}</p>{q.image_path && <QuestionImage path={q.image_path} alt={tr("صورة توضيحية للسؤال")} />}{q.status !== "published" && <div className="mt-2 flex flex-wrap gap-2"><Input className="h-9 min-w-48 flex-1 text-sm" maxLength={300} value={hints[q.id] ?? ""} onChange={e => setHints(h => ({ ...h, [q.id]: e.target.value }))} placeholder={tr("فكرة الصورة (اختياري)")} aria-label={tr("فكرة الصورة (اختياري)")} /><Button size="sm" variant="outline" disabled={imaging.isPending} onClick={() => imaging.mutate(hints[q.id]?.trim() ? { questionId: q.id, hint: hints[q.id]!.trim() } : { questionId: q.id })}><ImagePlus className="size-4" />{tr(q.image_path ? "توليد صورة أخرى" : "توليد صورة للسؤال")}</Button>{q.image_path && <Button size="sm" variant="ghost" disabled={imaging.isPending} onClick={() => imaging.mutate({ questionId: q.id, remove: true })}>{tr("إزالة الصورة")}</Button>}</div>}{(q.verification as { manual?: boolean } | null)?.manual ? <p className="mt-2 text-xs text-muted-foreground">{tr("سؤال كتبه المعلم")}</p> : <p className="mt-2 text-xs text-muted-foreground">{tr("المصدر ص")} {q.source_page}: {q.source_quote}</p>}<Button className="mt-3" size="icon" variant="outline" title={tr("حذف السؤال")} aria-label={tr("حذف السؤال")} disabled={deletion.isPending} onClick={() => { if (window.confirm(tr(q.status === "published" ? "هذا السؤال منشور للطلاب. هل تريد حذفه نهائيًا مع صورته؟" : "هل تريد حذف هذا السؤال نهائيًا مع صورته؟"))) deletion.mutate(q.id); }}><Trash2 className="size-4" /></Button>{q.status === "draft" && <div className="mt-3 flex gap-2"><Button size="sm" variant="success" disabled={approve.isPending} onClick={() => approve.mutate({ id: q.id, status: "approved" })}><Check className="size-4" />{tr("اعتماد")}</Button><Button size="sm" variant="destructive" disabled={approve.isPending} onClick={() => approve.mutate({ id: q.id, status: "rejected" })}><X className="size-4" />{tr("رفض")}</Button></div>}</li>)}</ul></details>
     </article>)}
   </div>;
-  return <Tabs value={tab} onValueChange={v => setTab(v as typeof tab)} className="my-8">
+  return <>
+    <Tabs value={tab} onValueChange={v => setTab(v as typeof tab)} className="my-8">
     <div className="overflow-x-auto"><TabsList className="h-auto min-w-max gap-1 bg-muted p-2">{tabs.map(t => <TabsTrigger key={t.id} value={t.id} disabled={generation.isPending} className="min-h-11">{tr(t.label)}</TabsTrigger>)}</TabsList></div>
     <TabsContent value="presentations" className="space-y-4 py-6">{curriculum.lessons.map(l => <section key={l.id}><h3 className="font-bold">{l.title}</h3><LessonPresentationTools courseId={courseId} lessonId={l.id} presentations={pres.data ?? []} mode="generation" /></section>)}</TabsContent>
     <TabsContent value="questions" className="py-6">
@@ -93,7 +104,10 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
       {reviewFilter !== "needs" && <div className="mt-8 space-y-4">{curriculum.lessons.map(l => <LessonPresentationTools key={l.id} courseId={courseId} lessonId={l.id} presentations={pres.data ?? []} mode="history" />)}</div>}
     </TabsContent>
     {warnings.length > 0 && <ul role="status" className="mt-4 list-inside list-disc text-sm text-muted-foreground">{warnings.map((w, i) => <li key={i}>{message(w)}</li>)}</ul>}
-  </Tabs>;
+    </Tabs>
+    <GroupPublishDialog courseId={courseId} open={!!picking} onOpenChange={(v) => { if (!v) setPicking(null); }} itemLabel={picking?.title} busy={publication.isPending}
+      onConfirm={(ids) => { if (picking) publication.mutate({ activityId: picking.activityId, publish: true, groupIds: ids }); setPicking(null); }} />
+  </>;
 }
 function QuestionImage({ path, alt }: { path: string; alt: string }) {
   const [url, setUrl] = useState<string | null>(null);
