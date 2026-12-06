@@ -301,21 +301,32 @@ export const setQuestionImage = createServerFn({ method: "POST" })
     if (q.status === "published") throw new Error("ألغِ نشر النشاط قبل تعديل صورة السؤال");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     let path: string | null = null;
+    let imageUnavailable = false;
     if (!data.remove) {
       const { generateQuestionImage } = await import("@/server/ai/gateway.server");
-      const image = await generateQuestionImage(
-        `Create a clear, friendly, accurate educational illustration for this school question. Do not reveal the answer and avoid any text in the image. Question: ${q.stem}`,
-      );
-      const bytes = Uint8Array.from(atob(image.base64), c => c.charCodeAt(0));
-      const extension = image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.split("/")[1];
-      path = `${q.course_id}/${data.questionId}-${Date.now()}.${extension}`;
-      const up = await supabaseAdmin.storage.from("question-images").upload(path, bytes, { contentType: image.mimeType });
-      if (up.error) throw new Error("تعذر حفظ الصورة");
+      let image: { base64: string; mimeType: string } | null = null;
+      try {
+        image = await generateQuestionImage(
+          `Create a clear, friendly, accurate educational illustration for this school question. Do not reveal the answer and avoid any text in the image. Question: ${q.stem}`,
+        );
+      } catch (e) {
+        // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
+        console.warn("Question image unavailable", { questionId: data.questionId, reason: e instanceof Error ? e.message : "" });
+        imageUnavailable = true;
+      }
+      if (image) {
+        const bytes = Uint8Array.from(atob(image.base64), c => c.charCodeAt(0));
+        const extension = image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.split("/")[1];
+        path = `${q.course_id}/${data.questionId}-${Date.now()}.${extension}`;
+        const up = await supabaseAdmin.storage.from("question-images").upload(path, bytes, { contentType: image.mimeType });
+        if (up.error) throw new Error("تعذر حفظ الصورة");
+      }
     }
+    if (imageUnavailable) return { imagePath: q.image_path, imageUnavailable: true };
     const { error: updateError } = await context.supabase.from("questions").update({ image_path: path, status: "draft" }).eq("id", data.questionId);
     if (updateError) throw new Error("تعذر حفظ الصورة");
     if (q.image_path && q.image_path.startsWith(`${q.course_id}/`) && !q.image_path.includes("..")) await supabaseAdmin.storage.from("question-images").remove([q.image_path]);
-    return { imagePath: path };
+    return { imagePath: path, imageUnavailable: false };
   });
 
 const manualQuestionInput = z.object({
