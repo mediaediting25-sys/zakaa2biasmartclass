@@ -26,6 +26,7 @@ import { weekdayName } from "@/components/PlanProgress";
 import { TeacherMaterialsPanel } from "@/components/CourseMaterials";
 import { AssessmentWorkspace } from "@/components/AssessmentWorkspace";
 import { CourseGroups } from "@/components/CourseGroups";
+import { GroupPublishDialog, groupPublishError, useCourseGroups } from "@/components/GroupPublish";
 import { grantRetake, listCourseReports, setTeacherComment } from "@/lib/reports.functions";
 
 export const Route = createFileRoute("/_authenticated/course/$courseId")({
@@ -97,14 +98,18 @@ const statusLabel: Record<string, string> = {
     },
   });
 
+  const groupsQ = useCourseGroups(courseId);
+  const groups = groupsQ.data?.groups ?? [];
+  const [picking, setPicking] = useState(false);
   const publishAll = useMutation({
-    mutationFn: () => publish({ data: { courseId } }),
+    mutationFn: (groupIds?: string[]) => publish({ data: { courseId, ...(groupIds ? { groupIds } : {}) } }),
     onSuccess: (r) => {
       toast.success(tr("تم نشر {0} سؤال معتمد للطلاب", r.published));
       r.rejected.slice(0, 3).forEach((x) => toast.warning(tr("لم يُنشر «{0}»: {1}", x.stem, x.reasons.map(message).join(locale === "ar" ? "، " : ", "))));
+      qc.invalidateQueries({ queryKey: ["group-publications", courseId] });
       refresh();
     },
-    onError: (e: Error) => toast.error(message(e.message)),
+    onError: (e: Error) => toast.error(groupPublishError(message(e.message), locale === "ar")),
   });
 
   const c = cur.data;
@@ -117,6 +122,7 @@ const statusLabel: Record<string, string> = {
     { id: "students", label: tr("الطلاب") },
   ];
   return (
+    <>
     <AppShell
       title={course.data?.title ?? tr("المقرر")}
       subtitle={tr("ارفع الكتاب، راجع ما استخرجه الذكاء الاصطناعي مع المصدر، ثم اعتمد وانشر")}
@@ -129,7 +135,7 @@ const statusLabel: Record<string, string> = {
               {tr("رمز الانضمام للطلاب:")} <b className="font-mono tracking-widest">{(course.data as any).join_code}</b>
             </span>
           )}
-          <Button onClick={() => publishAll.mutate()} disabled={publishAll.isPending || !c}>
+          <Button onClick={() => { if (groups.length) setPicking(true); else publishAll.mutate(undefined); }} disabled={publishAll.isPending || !c}>
             {tr("نشر المعتمد")}
           </Button>
         </div>
@@ -244,6 +250,9 @@ const statusLabel: Record<string, string> = {
         </div>
       </div>
     </AppShell>
+    <GroupPublishDialog courseId={courseId} open={picking} onOpenChange={setPicking} busy={publishAll.isPending}
+      onConfirm={(ids) => { publishAll.mutate(ids); setPicking(false); }} />
+    </>
   );
 }
 
