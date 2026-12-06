@@ -163,6 +163,7 @@ const english: Record<string, string> = {
   "حذف السؤال المرفوض": "Delete rejected question",
   "توليد صورة للسؤال": "Generate question image",
   "توليد صورة أخرى": "Generate another image",
+  "فكرة الصورة (اختياري)": "Image idea (optional)",
   "إزالة الصورة": "Remove image",
   "صورة توضيحية للسؤال": "Question illustration",
   "تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال": "Question image updated — review it, then approve the question",
