@@ -13,7 +13,8 @@ import { useI18n } from "@/lib/i18n";
 import { formatStoredDay } from "@/lib/date-format";
 import { readSlides, type LessonSlide } from "@/lib/lesson-tools";
 import { untyped } from "@/lib/center-catalog";
-import { copyPlanToGroups, generatePresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
+import { copyPlanToGroups, generatePresentation, publishPresentation, saveTermPlan } from "@/lib/lesson-tools.functions";
+import { GroupPublishDialog, groupPublishError, publishedToNames, useCourseGroups, useGroupPublications } from "./GroupPublish";
 import { termReport, unitsForTerm, type PlanSession } from "@/lib/pacing";
 import { LivingBookViewer } from "@/components/LivingBookViewer";
 import { PRESENTATION_STYLE_LIST, presentationStyleInfo, type PresentationStyle } from "@/lib/presentation-styles";
@@ -312,13 +313,15 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
     onSuccess: () => { toast.success(tr("تم توليد العرض — راجعه ثم انشره")); setFormOpen(false); refresh(); },
     onError: (e: Error) => toast.error(message(e.message)),
   });
+  const publishPres = useServerFn(publishPresentation);
+  const groupsQ = useCourseGroups(courseId);
+  const groups = groupsQ.data?.groups ?? [];
+  const pubsQ = useGroupPublications(courseId, groups.length > 0);
+  const [picking, setPicking] = useState<Pres | null>(null);
   const setStatus = useMutation({
-    mutationFn: async (a: { id: string; status: "published" | "draft" }) => {
-      const { error } = await supabase.from("lesson_presentations").update({ status: a.status }).eq("id", a.id);
-      if (error) throw error;
-    },
-    onSuccess: refresh,
-    onError: (e: Error) => toast.error(message(e.message)),
+    mutationFn: (a: { id: string; publish: boolean; groupIds?: string[] }) => publishPres({ data: { presentationId: a.id, publish: a.publish, ...(a.groupIds ? { groupIds: a.groupIds } : {}) } }),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["group-publications", courseId] }); },
+    onError: (e: Error) => toast.error(groupPublishError(message(e.message), locale === "ar")),
   });
   const remove = useMutation({
     mutationFn: async (id: string) => {
@@ -385,16 +388,23 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
           <Badge variant="outline">{p.language === "ar" ? "AR" : "EN"}</Badge>
           <span className="min-w-0 flex-1 truncate">{p.title}</span>
           <Badge variant={p.status === "published" ? "default" : "secondary"}>{p.status === "published" ? tr("منشور") : tr("يحتاج مراجعة")}</Badge>
+          {p.status === "published" && groups.length > 0 && publishedToNames(pubsQ.data, groups, p.id).length > 0 && <Badge variant="outline">{tr("لمجموعة: {0}", publishedToNames(pubsQ.data, groups, p.id).join("، "))}</Badge>}
           <select aria-label={tr("شكل العرض")} title={tr("شكل العرض")} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={presentationStyleInfo(p.style).id} disabled={setStyle.isPending} onChange={(e) => setStyle.mutate({ id: p.id, style: e.target.value as PresentationStyle })}>
             {PRESENTATION_STYLE_LIST.map((option) => <option key={option.id} value={option.id}>{locale === "ar" ? option.ar : option.en}</option>)}
           </select>
           <Button size="sm" variant="outline" onClick={() => setShow(p)}>{tr("عرض")}</Button>
           {p.status !== "published" && <Button size="icon" variant="outline" title={tr("حذف العرض")} aria-label={tr("حذف العرض")} disabled={remove.isPending} onClick={() => { if (window.confirm(tr("هل تريد حذف هذا العرض نهائيًا؟"))) remove.mutate(p.id); }}><Trash2 className="size-4" /></Button>}
-          <Button size="sm" onClick={() => setStatus.mutate({ id: p.id, status: p.status === "published" ? "draft" : "published" })}>
+          <Button size="sm" disabled={setStatus.isPending} onClick={() => {
+            if (p.status === "published") setStatus.mutate({ id: p.id, publish: false });
+            else if (groups.length) setPicking(p);
+            else setStatus.mutate({ id: p.id, publish: true });
+          }}>
             {p.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}
           </Button>
         </div>
       ))}
+      <GroupPublishDialog courseId={courseId} open={!!picking} onOpenChange={(v) => { if (!v) setPicking(null); }} itemLabel={picking?.title} busy={setStatus.isPending}
+        onConfirm={(ids) => { if (picking) setStatus.mutate({ id: picking.id, publish: true, groupIds: ids }); setPicking(null); }} />
       {show && <SlideViewer title={show.title} slides={readSlides(show.slides)} style={presentationStyleInfo(show.style).id} dir={show.language === "ar" ? "rtl" : "ltr"} onClose={() => setShow(null)} />}
     </div>
   );
