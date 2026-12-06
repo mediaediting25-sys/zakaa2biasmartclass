@@ -166,6 +166,7 @@ const english: Record<string, string> = {
   "إزالة الصورة": "Remove image",
   "صورة توضيحية للسؤال": "Question illustration",
   "تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال": "Question image updated — review it, then approve the question",
+  "تعذّر توليد صورة الآن. السؤال محفوظ بدون صورة، ويمكنك المحاولة لاحقًا من زر «توليد صورة للسؤال»": "The image could not be generated right now. The question is saved without an image; you can try again later from the Generate question image button",
   "هل تريد حذف السؤال المرفوض نهائيًا؟": "Permanently delete this rejected question?",
   "حذف السؤال": "Delete question",
   "هذا السؤال منشور للطلاب. هل تريد حذفه نهائيًا مع صورته؟": "This question is published to students. Permanently delete it with its image?",
