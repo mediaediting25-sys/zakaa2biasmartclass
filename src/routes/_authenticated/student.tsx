@@ -83,7 +83,7 @@ function CourseActivities({ courseId }: { courseId: string }) {
                   <li key={a.id} className="flex items-center justify-between gap-3 text-sm">
                     <div className="min-w-0 flex-1">
                       <div className="break-words">{displayActivityTitle(a.title)}</div>
-                      <div className="mt-0.5 text-xs text-muted-foreground"><span dir="ltr">{at.score} / {at.max_score}</span> · <span dir="ltr">{formatDay(at.submitted_at, locale === "ar")}</span></div>
+                      <div className="mt-0.5 text-xs text-muted-foreground"><span dir="ltr">{Number(at.max_score) > 0 ? `${at.score} / ${at.max_score}` : `${at.score ?? 0}`}</span> · <span dir="ltr">{formatDay(at.submitted_at, locale === "ar")}</span></div>
                     </div>
                     {retake ? (
                       <Button asChild size="sm"><Link to="/play/$activityId" params={{ activityId: a.id }}>{tr("ابدأ")}</Link></Button>
