@@ -1,8 +1,23 @@
-// Server-only Gemini adapter. Never import this file from browser code.
+// Server-only AI adapter. Never import this file from browser code.
+//
+// Provider chain, in order:
+//   1. Google Gemini  - the primary. Also the only provider used for PDF/OCR input, embeddings and image generation.
+//   2. OpenRouter     - OpenAI-compatible chat completions, free model by default.
+//   3. Cloudflare Workers AI - last resort, free daily allowance.
+//
+// The facade only falls through when a provider is unavailable or refuses the request (missing key, quota,
+// auth, model gone, 5xx). A request that a provider rejects for its content stops the chain only after every
+// configured provider has had a turn, and the first provider's error is the one reported to the teacher.
+
 export const CHAT_MODEL = process.env["GEMINI_MODEL"] || "gemini-3.6-flash";
 export const EMBED_MODEL = "gemini-embedding-2";
 const IMAGE_MODEL = "gemini-3.1-flash-image";
 const API = "https://generativelanguage.googleapis.com/v1beta/models";
+
+const OPENROUTER_API = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_MODEL_DEFAULT = "google/gemma-4-31b-it:free";
+
+const CLOUDFLARE_MODEL_DEFAULT = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 export class AiError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -35,6 +50,7 @@ const RETRYABLE = new Set([408, 429, 500, 502, 503, 504]);
 const MAX_ATTEMPTS = 3; // first attempt plus at most two retries
 const REQUEST_BUDGET_MS = 240_000; // hosting may impose a shorter limit
 const ATTEMPT_TIMEOUT_MS = 90_000;
+const FALLBACK_TIMEOUT_MS = 75_000; // OpenRouter and Cloudflare get less than Gemini: the chain must stay inside the budget
 const MAX_INLINE_BASE64 = 8_000_000; // about 6 MB of binary, across ALL attachments
 const MAX_JSON_BYTES = 12_000_000;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -170,12 +186,191 @@ export const geminiProvider: AiProvider = {
     });
     const text = parts(body).map(p => p.text ?? "").join("").trim();
     if (!text) throw new AiError("لم يُرجع Gemini محتوى", 502);
-    try { return JSON.parse(text.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim()) as T; }
-    catch { throw new AiError("أرجع Gemini JSON غير صالح. لم يتم اعتماد المحتوى", 502); }
+    return parseJson<T>(text, "Gemini");
   },
 };
 
-export function getProvider(): AiProvider { return geminiProvider; }
+/** Non-Google providers get the schema as text and JSON mode, then the same defensive parse as Gemini. */
+function schemaInstruction(system: string, schemaName: string, schema: Record<string, unknown>) {
+  return `${system}\n\nReturn ONLY one JSON object, with no markdown fence and no commentary, that validates this JSON Schema (name: ${schemaName}):\n${JSON.stringify(schema)}`;
+}
+
+function parseJson<T>(text: string, provider: string): T {
+  const clean = text.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  const start = clean.indexOf("{");
+  const end = clean.lastIndexOf("}");
+  const candidate = start >= 0 && end > start ? clean.slice(start, end + 1) : clean;
+  try { return JSON.parse(candidate) as T; }
+  catch { throw new AiError(`أرجع ${provider} JSON غير صالح. لم يتم اعتماد المحتوى`, 502); }
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map(item => (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string" ? (item as { text: string }).text : "")).join("");
+  }
+  return "";
+}
+
+type ChatCompletion = {
+  choices?: { message?: { content?: unknown; refusal?: string | null }; finish_reason?: string }[];
+  error?: { message?: string; code?: number | string };
+};
+
+async function chatCompletion(opts: {
+  url: string;
+  headers: Record<string, string>;
+  body: unknown;
+  provider: string;
+  timeoutMs: number;
+}): Promise<string> {
+  const payload = JSON.stringify(opts.body);
+  if (new TextEncoder().encode(payload).byteLength > MAX_JSON_BYTES) {
+    throw new AiError("حجم الطلب كبير للإرسال المباشر. قسم الملف أو قلل عدد الصفحات", 413);
+  }
+  let res: Response;
+  try {
+    res = await fetch(opts.url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...opts.headers },
+      body: payload,
+      signal: AbortSignal.timeout(opts.timeoutMs),
+    });
+  } catch {
+    throw new AiError(`تعذر الاتصال بـ ${opts.provider}`, 504);
+  }
+  const raw = await res.text();
+  if (!res.ok) {
+    let detail = "";
+    try { detail = (JSON.parse(raw) as ChatCompletion).error?.message ?? ""; } catch { /* body is not JSON */ }
+    const status = res.status === 402 || res.status === 429 ? 429 : res.status;
+    throw new AiError(
+      status === 429
+        ? `حصة ${opts.provider} المجانية انتهت أو الطلبات كثيرة الآن`
+        : `${opts.provider} رفض الطلب (${res.status})${detail ? `: ${detail.slice(0, 160)}` : ""}`,
+      status,
+    );
+  }
+  let body: ChatCompletion;
+  try { body = JSON.parse(raw) as ChatCompletion; } catch { throw new AiError(`وصل رد غير صالح من ${opts.provider}`, 502); }
+  const choice = body.choices?.[0];
+  if (choice?.finish_reason === "length") throw new AiError("توقف التوليد لأن المحتوى طويل. قلل حجم الدفعة", 422);
+  const text = messageText(choice?.message?.content).trim();
+  if (!text) throw new AiError(`لم يُرجع ${opts.provider} محتوى`, 502);
+  return text;
+}
+
+export const openRouterProvider: AiProvider = {
+  name: "openrouter",
+  model: process.env["OPENROUTER_MODEL"]?.trim() || OPENROUTER_MODEL_DEFAULT,
+  async generateJson<T>({ system, user, schemaName, schema }: Parameters<AiProvider["generateJson"]>[0]): Promise<T> {
+    const key = process.env["OPENROUTER_API_KEY"]?.trim();
+    if (!key) throw new AiError("مفتاح OpenRouter غير مضبوط على الخادم", 503);
+    const model = process.env["OPENROUTER_MODEL"]?.trim() || OPENROUTER_MODEL_DEFAULT;
+    const messages = [
+      { role: "system", content: schemaInstruction(system, schemaName, schema) },
+      { role: "user", content: user },
+    ];
+    const headers = { Authorization: `Bearer ${key}`, "X-Title": "SmartClass" };
+    let text: string;
+    try {
+      text = await chatCompletion({
+        url: OPENROUTER_API,
+        headers,
+        provider: "OpenRouter",
+        timeoutMs: FALLBACK_TIMEOUT_MS,
+        body: { model, messages, max_tokens: 8192, response_format: { type: "json_object" } },
+      });
+    } catch (error) {
+      // Some free routes reject response_format. One retry without it still returns JSON through the prompt.
+      if (!(error instanceof AiError) || error.status !== 400) throw error;
+      text = await chatCompletion({
+        url: OPENROUTER_API,
+        headers,
+        provider: "OpenRouter",
+        timeoutMs: FALLBACK_TIMEOUT_MS,
+        body: { model, messages, max_tokens: 8192 },
+      });
+    }
+    return parseJson<T>(text, "OpenRouter");
+  },
+};
+
+export const cloudflareProvider: AiProvider = {
+  name: "cloudflare",
+  model: process.env["CLOUDFLARE_MODEL"]?.trim() || CLOUDFLARE_MODEL_DEFAULT,
+  async generateJson<T>({ system, user, schemaName, schema }: Parameters<AiProvider["generateJson"]>[0]): Promise<T> {
+    const account = process.env["CLOUDFLARE_ACCOUNT_ID"]?.trim();
+    const token = process.env["CLOUDFLARE_AI_TOKEN"]?.trim();
+    if (!account || !token) throw new AiError("إعداد Cloudflare AI غير مضبوط على الخادم", 503);
+    const model = process.env["CLOUDFLARE_MODEL"]?.trim() || CLOUDFLARE_MODEL_DEFAULT;
+    const messages = [
+      { role: "system", content: schemaInstruction(system, schemaName, schema) },
+      { role: "user", content: user },
+    ];
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${model}`;
+    const call = async (withFormat: boolean) => {
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ messages, max_tokens: 8192, ...(withFormat ? { response_format: { type: "json_object" } } : {}) }),
+          signal: AbortSignal.timeout(FALLBACK_TIMEOUT_MS),
+        });
+      } catch {
+        throw new AiError("تعذر الاتصال بـ Cloudflare AI", 504);
+      }
+      return { res, raw: await res.text() };
+    };
+    let { res, raw } = await call(true);
+    // A model without JSON mode rejects the parameter. One retry without it still returns JSON through the prompt.
+    if (res.status === 400) ({ res, raw } = await call(false));
+    if (!res.ok) {
+      const status = res.status === 429 ? 429 : res.status;
+      throw new AiError(
+        status === 429 ? "حصة Cloudflare AI اليومية انتهت" : `Cloudflare AI رفض الطلب (${res.status})`,
+        status,
+      );
+    }
+    let parsed: { result?: { response?: unknown }; success?: boolean };
+    try { parsed = JSON.parse(raw) as typeof parsed; } catch { throw new AiError("وصل رد غير صالح من Cloudflare AI", 502); }
+    const text = typeof parsed.result?.response === "string" ? parsed.result.response.trim() : "";
+    if (!text) throw new AiError("لم يُرجع Cloudflare AI محتوى", 502);
+    return parseJson<T>(text, "Cloudflare AI");
+  },
+};
+
+/** True when the failure is about this provider rather than about the content being generated. */
+function providerUnavailable(error: unknown): boolean {
+  if (!(error instanceof AiError)) return false;
+  return [401, 402, 403, 404, 408, 429, 500, 502, 503, 504].includes(error.status);
+}
+
+const chainProvider: AiProvider = {
+  name: "chain",
+  model: CHAT_MODEL,
+  async generateJson<T>(input: Parameters<AiProvider["generateJson"]>[0]): Promise<T> {
+    // PDF/OCR needs Gemini's inline document input, and image work needs Gemini's image model.
+    if (input.files?.length) return geminiProvider.generateJson<T>(input);
+    let firstError: unknown;
+    for (const provider of [geminiProvider, openRouterProvider, cloudflareProvider]) {
+      try {
+        return await provider.generateJson<T>(input);
+      } catch (error) {
+        firstError ??= error;
+        if (!providerUnavailable(error)) throw error;
+        console.warn("AI provider unavailable, trying the next one", {
+          provider: provider.name,
+          status: error instanceof AiError ? error.status : 0,
+        });
+      }
+    }
+    throw firstError instanceof Error ? firstError : new AiError("تعذر إكمال الطلب من كل المزوّدين", 503);
+  },
+};
+
+export function getProvider(): AiProvider { return chainProvider; }
 
 export async function embed(texts: string[]): Promise<number[][]> {
   const out: number[][] = [];
