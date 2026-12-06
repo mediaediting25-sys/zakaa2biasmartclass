@@ -43,6 +43,34 @@ export const generatePresentation = createServerFn({ method: "POST" }).middlewar
     return saved;
   });
 
+/** Publish or hide one presentation. A course split into groups gets the presentation published to the chosen groups only. */
+export const publishPresentation = createServerFn({ method: "POST" }).middleware([requireLiveAccount])
+  .inputValidator((d: unknown) => z.object({ presentationId: z.string().uuid(), publish: z.boolean(), groupIds: z.array(z.string().uuid()).max(100).optional() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: pres, error: readError } = await context.supabase.from("lesson_presentations").select("course_id").eq("id", data.presentationId).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (!pres) throw new Error("العرض غير موجود");
+    await assertTeacher(context, pres.course_id);
+    const db = context.supabase as unknown as { from: (table: string) => any; rpc: (fn: string, args: Record<string, unknown>) => Promise<{ error: { message: string } | null }> };
+    const { error } = await db.from("lesson_presentations").update({ status: data.publish ? "published" : "draft" }).eq("id", data.presentationId);
+    if (error) throw new Error(error.message);
+    if (data.publish) {
+      if (data.groupIds?.length) {
+        const r = await db.rpc("publish_item_to_groups", { _course_id: pres.course_id, _item_type: "presentation", _item_id: data.presentationId, _group_ids: data.groupIds });
+        if (r.error) throw new Error(r.error.message);
+      }
+    } else {
+      const g = await db.from("course_groups").select("id").eq("course_id", pres.course_id);
+      if (g.error) throw new Error(g.error.message);
+      const ids = ((g.data ?? []) as { id: string }[]).map(x => x.id);
+      if (ids.length) {
+        const r = await db.rpc("unpublish_item_from_groups", { _course_id: pres.course_id, _item_type: "presentation", _item_id: data.presentationId, _group_ids: ids });
+        if (r.error) throw new Error(r.error.message);
+      }
+    }
+    return { published: data.publish };
+  });
+
 type Db = { from: (table: string) => any };
 type Cur = { units: { id: string; title: string }[]; lessons: { id: string; unit_id: string; title: string }[] };
 
