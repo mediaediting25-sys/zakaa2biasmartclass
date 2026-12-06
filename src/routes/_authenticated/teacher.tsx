@@ -157,7 +157,7 @@ function TeacherHome() {
                             <p className="mt-1 text-sm text-muted-foreground">
                               {[g.subject, g.grade_level].filter(Boolean).join(" · ") || "—"}
                               {" · "}
-                              {tr("{0} طالب", rows.length)}
+                              {rows.length === 0 ? tr("لا يوجد طلاب") : rows.length === 1 ? tr("طالب واحد") : rows.length === 2 ? tr("طالبان") : rows.length <= 10 ? tr("{0} طلاب", rows.length) : tr("{0} طالبًا", rows.length)}
                             </p>
                           </div>
                           <div className="flex items-center gap-3">
