@@ -194,10 +194,32 @@ export function answerValue(a: unknown): string | null {
 /** Why an approved question can't be published (empty list = OK). */
 export const questionGateIssues = questionIssues;
 
+/** Every group of a course (empty when the course was never split into groups). */
+async function courseGroupIds(sb: any, courseId: string): Promise<string[]> {
+  const { data, error } = await sb.from("course_groups").select("id").eq("course_id", courseId);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { id: string }[]).map(g => g.id);
+}
+
+/** Record one item, and the lesson and unit above it, as published to the chosen groups. */
+async function publishToGroups(sb: any, courseId: string, itemType: "unit" | "lesson" | "activity" | "presentation", itemId: string, groupIds: string[]) {
+  if (!groupIds.length) return;
+  const { error } = await sb.rpc("publish_item_to_groups", { _course_id: courseId, _item_type: itemType, _item_id: itemId, _group_ids: groupIds });
+  if (error) throw new Error(error.message);
+}
+
+/** Take one item back from every group of the course. */
+async function clearGroupPublishing(sb: any, courseId: string, itemType: "unit" | "lesson" | "activity" | "presentation", itemId: string) {
+  const ids = await courseGroupIds(sb, courseId);
+  if (!ids.length) return;
+  const { error } = await sb.rpc("unpublish_item_from_groups", { _course_id: courseId, _item_type: itemType, _item_id: itemId, _group_ids: ids });
+  if (error) throw new Error(error.message);
+}
+
 /** Hierarchical publish gate: approved+grounded question → activity → lesson → unit → course. */
 export const publishCourse = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ courseId: z.string().uuid() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ courseId: z.string().uuid(), groupIds: z.array(z.string().uuid()).max(100).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
     await assertTeacher(sb, data.courseId);
@@ -234,6 +256,8 @@ export const publishCourse = createServerFn({ method: "POST" })
     await upd("units", [...unitIds] as string[]);
     const { error } = await sb.from("courses").update({ status: "published" }).eq("id", data.courseId);
     if (error) throw new Error(error.message);
+    // The chosen groups see the whole published course: one call per activity also records its lesson and unit.
+    if (data.groupIds?.length) for (const id of actIds) await publishToGroups(sb, data.courseId, "activity", String(id), data.groupIds);
     return { published: good.length, rejected };
   });
 
@@ -261,7 +285,7 @@ export const generateAssessmentBatch = createServerFn({ method: "POST" })
 
 export const publishAssessment = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ activityId: z.string().uuid(), publish: z.boolean() }).parse(d))
+  .inputValidator((d: unknown) => z.object({ activityId: z.string().uuid(), publish: z.boolean(), groupIds: z.array(z.string().uuid()).max(100).optional() }).parse(d))
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
     const { data: activity, error } = await sb.from("activities").select("course_id, lesson_id").eq("id", data.activityId).single();
@@ -270,6 +294,7 @@ export const publishAssessment = createServerFn({ method: "POST" })
     if (!data.publish) {
       const { error: e } = await sb.from("activities").update({ status: "draft" }).eq("id", data.activityId);
       if (e) throw e;
+      await clearGroupPublishing(sb, activity.course_id, "activity", data.activityId);
       return { published: 0 };
     }
     const { data: questions, error: qError } = await sb.from("questions").select("*").eq("activity_id", data.activityId).neq("status", "rejected");
@@ -287,6 +312,7 @@ export const publishAssessment = createServerFn({ method: "POST" })
     if (ae) throw ae;
     const { error: ce } = await sb.from("courses").update({ status: "published" }).eq("id", activity.course_id);
     if (ce) throw ce;
+    await publishToGroups(sb, activity.course_id, "activity", data.activityId, data.groupIds ?? []);
     return { published: questions.length };
   });
 
