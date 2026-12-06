@@ -843,6 +843,42 @@ export type Database = {
           },
         ]
       }
+      course_attendance: {
+        Row: {
+          course_id: string
+          marked_by: string
+          session_date: string
+          status: string
+          student_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          course_id: string
+          marked_by?: string
+          session_date: string
+          status: string
+          student_id: string
+          updated_at?: string
+        }
+        Update: {
+          course_id?: string
+          marked_by?: string
+          session_date?: string
+          status?: string
+          student_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_attendance_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       course_codes_backup_1130: {
         Row: {
           backed_up_at: string | null
@@ -1381,6 +1417,7 @@ export type Database = {
           published_at: string | null
           slides: NonNullable<Json>
           status: Database["public"]["Enums"]["content_status"]
+          style: string
           title: string
         }
         ComputedFields: never
@@ -1394,6 +1431,7 @@ export type Database = {
           published_at?: string | null
           slides?: NonNullable<Json>
           status?: Database["public"]["Enums"]["content_status"]
+          style?: string
           title: string
         }
         Update: {
@@ -1406,6 +1444,7 @@ export type Database = {
           published_at?: string | null
           slides?: NonNullable<Json>
           status?: Database["public"]["Enums"]["content_status"]
+          style?: string
           title?: string
         }
         Relationships: [
@@ -2812,6 +2851,7 @@ export type Database = {
         }
         Returns: string
       }
+      admin_groups: { Args: { _search?: string }; Returns: Json }
       admin_list_accounts: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2833,6 +2873,8 @@ export type Database = {
           user_id: string
         }[]
       }
+      admin_people: { Args: { _search?: string }; Returns: Json }
+      admin_reports: { Args: Record<PropertyKey, never>; Returns: Json }
       admin_set_blocked: {
         Args: { _blocked: boolean; _user_id: string }
         Returns: undefined
@@ -2845,6 +2887,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      admin_student_report: { Args: { _student_id: string }; Returns: Json }
       admin_subscription_teachers: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -2853,8 +2896,16 @@ export type Database = {
           user_id: string
         }[]
       }
+      attendance_student_enrolled: {
+        Args: { _course_id: string; _student_id: string }
+        Returns: boolean
+      }
       can_read_course_content: {
         Args: { _course_id: string }
+        Returns: boolean
+      }
+      can_see_named_students: {
+        Args: Record<PropertyKey, never>
         Returns: boolean
       }
       cancel_account_deletion_request: {
