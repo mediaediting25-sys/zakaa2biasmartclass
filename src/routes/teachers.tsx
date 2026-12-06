@@ -1,438 +1,274 @@
+import { useI18n } from "@/lib/i18n";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { Send, UserRound } from "lucide-react";
-import { useDeferredValue, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpen, ChevronDown, ChevronUp, Plus, TrendingUp, Users } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 
-import { SiteHeader } from "@/components/SiteHeader";
+import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { supabase } from "@/integrations/supabase/client";
-import { useRole, useRoles, useSession } from "@/hooks/useSession";
-import { useI18n } from "@/lib/i18n";
-import { TeacherPhoto } from "@/components/TeacherPhoto";
-import { subjectLabel } from "@/lib/subjects";
-import { publicSubjectsOptions } from "@/lib/subject-catalog";
-import { untyped } from "@/lib/center-catalog";
-import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
-import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
+import { useSession } from "@/hooks/useSession";
+import { createCourse, listMyCourses } from "@/lib/api";
+import { getTeacherDashboard } from "@/lib/teacher-dashboard.functions";
+import { TeacherDirectoryPanel } from "@/components/TeacherDirectoryPanel";
+import { TeacherSubscription } from "@/components/SubscriptionManager";
+import { ParentModeCard } from "@/components/ParentModeCard";
+import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
+import { useRole } from "@/hooks/useSession";
 
-type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
-const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
-
-export const Route = createFileRoute("/teachers")({
-  loader: ({ context }) => context.queryClient.ensureQueryData(publicSubjectsOptions),
-  validateSearch: (s: Record<string, unknown>): Search => ({
-    subject: str(s["subject"]),
-    gov: str(s["gov"]),
-    area: str(s["area"]),
-    center: str(s["center"]),
-  }),
+export const Route = createFileRoute("/_authenticated/teacher")({
   head: () => ({
     meta: [
-      { title: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
-      { name: "description", content: "تصفح المدرسين المتاحين على ذكاؤبيا سمارت كلاس حسب المادة وقدّم طلب انضمام يصل للمدرس مباشرة." },
-      { property: "og:title", content: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
-      { property: "og:description", content: "اختر مادتك واطلب الانضمام لمجموعة المدرس المناسب." },
+      { property: "og:title", content: "لوحة المعلم — ذكاؤبيا سمارت كلاس" },
+      { property: "og:description", content: "إدارة المقررات والملفات وتقارير الطلاب في ذكاؤبيا سمارت كلاس." },
       { property: "og:type", content: "website" },
-      { property: "og:url", content: "https://zakaa2biasmartclass.lovable.app/teachers" },
       { name: "twitter:card", content: "summary_large_image" },
+      { title: "لوحة المعلم — ذكاؤبيا سمارت كلاس" },
+      { name: "description", content: "إدارة المقررات والملفات وتقارير الطلاب في ذكاؤبيا سمارت كلاس." },
     ],
-    links: [{ rel: "canonical", href: "https://zakaa2biasmartclass.lovable.app/teachers" }],
   }),
-  component: TeachersPage,
+  component: TeacherHome,
 });
 
-type Listing = { photo_path: string | null; teacher_id: string; display_name: string; bio: string | null; subjects: string[]; grade_levels: string | null; teaches_online: boolean; teaches_in_person: boolean; teaches_at_center: boolean };
+type DashboardData = NonNullable<Awaited<ReturnType<typeof getTeacherDashboard>>>;
 
-function TeachersPage() {
-  const { locale } = useI18n();
-  const catalog = useSuspenseQuery(publicSubjectsOptions);
-  const ar = locale === "ar";
-  const { subject, gov: govParam, area: areaParam, center: centerParam } = Route.useSearch();
-  const navigate = Route.useNavigate();
+function TeacherHome() {
+  const { tr, message } = useI18n();
   const { user } = useSession();
-  const { data: role } = useRole(user);
-  const { data: roles } = useRoles(user);
-  const teacherParent = role === "teacher" && !!roles?.includes("parent");
-  const [openFor, setOpenFor] = useState<string | null>(null);
-  const [openBio, setOpenBio] = useState<string[]>([]);
-  const [mode, setMode] = useState<TeacherMode | null>(null);
-  const [gov, setGov] = useState<string | null>(GOVERNORATES.some((g) => g.key === govParam) ? govParam ?? null : null);
-  const [area, setArea] = useState<string | null>(areaParam ?? null);
-  const [centerKey, setCenterKey] = useState<string | null>(centerParam ?? null);
-  const [tabSel, setTabSel] = useState<"teachers" | "centers" | "requests">("teachers");
-  const [showFilters, setShowFilters] = useState(false);
-
-  const [nameQ, setNameQ] = useState("");
-  const [placeQ, setPlaceQ] = useState("");
-  const [days, setDays] = useState<number[]>([]);
-  const [fromHour, setFromHour] = useState<number | null>(null);
-  const [onlyFree, setOnlyFree] = useState(false);
-  const dName = useDeferredValue(nameQ.trim());
-  const dPlace = useDeferredValue(placeQ.trim());
-  const slotFilter = !!(dName || dPlace || days.length || fromHour !== null || onlyFree);
-  const search = useQuery({
-    queryKey: ["teacher-search", dName, dPlace, days, fromHour, onlyFree],
-    queryFn: async () => {
-      const { data, error } = await untyped.rpc("search_teachers", {
-        _name: dName || null, _place: dPlace || null, _days: days.length ? days : null, _from_hour: fromHour, _only_free: onlyFree,
-      });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as { teacher_id: string; centers: { id: string; name: string; address?: string; area?: string; governorate?: string }[]; groups: TeacherGroup[] }[];
-    },
-  });
-  const found = new Map((search.data ?? []).map((t) => [t.teacher_id, t]));
-
-  const listings = useQuery({
-    queryKey: ["teacher-listings"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("teacher_listings")
-        .select("teacher_id, display_name, bio, subjects, grade_levels, photo_path, teaches_online, teaches_in_person, teaches_at_center")
-        .eq("is_listed", true)
-        .order("display_name");
-      if (error) throw error;
-      return (data ?? []) as Listing[];
-    },
-  });
-
-  const centers = useQuery({
-    queryKey: ["teacher-centers"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate, area").order("name");
-      if (error) throw error;
-      return (data ?? []) as DirectoryCenter[];
-    },
-  });
-
-  const myRequests = useQuery({
-    queryKey: ["my-join-requests", user?.id, role, teacherParent],
-    enabled: !!user && (role !== "teacher" || teacherParent),
-    queryFn: async () => {
-      if (!user) return [];
-      let q = supabase
-        .from("join_requests")
-        .select("id, teacher_id, student_id, student_name, subject, status, created_at")
-        .neq("teacher_id", user.id)
-        .order("created_at", { ascending: false });
-      if (role === "parent" || teacherParent) {
-        const { data: kids, error: kidsErr } = await supabase.rpc("list_my_children");
-        if (kidsErr) throw kidsErr;
-        const ids = (kids ?? []).map((c) => c.student_id);
-        if (!ids.length) return [];
-        q = q.in("student_id", ids);
-      }
-      const { data, error } = await q;
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
-
-  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey).filter((l) => !slotFilter || found.has(l.teacher_id));
-  const areas = listAreas(centers.data ?? [], gov);
-  const centerGroups = groupCenters(centers.data ?? [], gov, area);
-  const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
-  const statusLabel = (s: string) =>
-    s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
-
-  const tabs: ["teachers" | "centers" | "requests", string][] = [
-    ["teachers", ar ? "المدرسون" : "Teachers"],
-    ["centers", ar ? "السناتر" : "Centers"],
-    ...(user && (role !== "teacher" || teacherParent) ? ([["requests", ar ? "طلباتي" : "My requests"]] as ["requests", string][]) : []),
-  ];
-  const tab = tabs.some(([id]) => id === tabSel) ? tabSel : "teachers";
-
-  return (
-    <div className="min-h-screen">
-      <SiteHeader />
-      <main className="mx-auto w-full max-w-6xl px-4 py-10">
-        <h1 className="font-display text-3xl font-extrabold">{ar ? "المدرسون المتاحون على المنصة" : "Teachers on the platform"}</h1>
-        <p className="mt-2 max-w-2xl text-muted-foreground">
-          {ar
-            ? "اختر المادة، ثم المدرس المناسب، واضغط «اطلب الانضمام». يصل طلبك للمدرس، وعند قبوله يضيفك لمجموعته وتظهر لك مادته فقط."
-            : "Pick a subject, then a teacher, and tap “Request to join”. The teacher receives it, and once approved adds you to their group."}
-        </p>
-
-        <div role="tablist" className="mb-6 mt-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
-          {tabs.map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTabSel(id)}
-              className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (tab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>
-              {label}
-            </button>
-          ))}
-        </div>
-
-        <div className={tab === "teachers" ? "" : "hidden"}>
-        <Button type="button" size="sm" variant="outline" className="sm:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((v) => !v)}>
-          {ar ? "تصفية وبحث" : "Filter & search"}{showFilters ? " ▲" : " ▼"}
-        </Button>
-        <div className={(showFilters ? "" : "hidden ") + "sm:block"}>
-        <div className="mt-4 flex flex-wrap gap-2 sm:mt-0">
-          <Button size="sm" variant={!subject ? "default" : "outline"} onClick={() => navigate({ search: {} })}>
-            {ar ? "كل المواد" : "All subjects"}
-          </Button>
-          {catalog.data.map((s) => (
-            <Button key={s.subject_key} size="sm" variant={subject === s.subject_key ? "default" : "outline"} onClick={() => navigate({ search: { subject: s.subject_key } })}>
-              {ar ? s.name_ar : s.name_en}
-            </Button>
-          ))}
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {([[null, ar ? "الكل" : "All"], ["online", ar ? "أونلاين" : "Online"], ["in_person", ar ? "حضوري" : "In person"], ["center", ar ? "سنتر" : "Center"]] as [TeacherMode | null, string][]).map(([m, label]) => (
-            <Button key={String(m)} size="sm" variant={mode === m ? "default" : "outline"} onClick={() => setMode(m)}>{label}</Button>
-          ))}
-          <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(e) => { setGov(e.target.value || null); setArea(null); setCenterKey(null); }}>
-            <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
-            {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
-          </select>
-          {areas.length > 0 && (
-            <select aria-label={ar ? "المنطقة" : "Area"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={area ?? ""} onChange={(e) => { setArea(e.target.value || null); setCenterKey(null); }}>
-              <option value="">{ar ? "كل المناطق" : "All areas"}</option>
-              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-          )}
-        </div>
-
-        <div className="mt-4 grid gap-3 rounded-xl border border-border p-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Input className="h-9 w-48" maxLength={60} aria-label={ar ? "اسم المدرس" : "Teacher name"} placeholder={ar ? "اسم المدرس" : "Teacher name"} value={nameQ} onChange={(e) => setNameQ(e.target.value)} />
-            <Input className="h-9 w-56" maxLength={60} aria-label={ar ? "مكان أو سنتر" : "Place or center"} placeholder={ar ? "مكان أو سنتر أو منطقة" : "Place, center or area"} value={placeQ} onChange={(e) => setPlaceQ(e.target.value)} />
-            <select aria-label={ar ? "بعد الساعة" : "From hour"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={fromHour ?? ""} onChange={(e) => setFromHour(e.target.value === "" ? null : Number(e.target.value))}>
-              <option value="">{ar ? "أي وقت" : "Any time"}</option>
-              {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{ar ? `من ${hourText(h, true)} وبعده` : `From ${hourText(h, false)}`}</option>)}
-            </select>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={onlyFree} onChange={(e) => setOnlyFree(e.target.checked)} />{ar ? "فيه أماكن فاضية" : "Has free seats"}</label>
-          </div>
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label={ar ? "الأيام" : "Days"}>
-            {WEEK_ORDER.map((d) => <Button key={d} type="button" size="sm" variant={days.includes(d) ? "default" : "outline"} aria-pressed={days.includes(d)} onClick={() => setDays(days.includes(d) ? days.filter((x) => x !== d) : [...days, d])}>{dayName(d, ar)}</Button>)}
-          </div>
-          {slotFilter && <div><Button type="button" size="sm" variant="ghost" onClick={() => { setNameQ(""); setPlaceQ(""); setDays([]); setFromHour(null); setOnlyFree(false); }}>{ar ? "مسح البحث" : "Clear search"}</Button></div>}
-        </div>
-
-        </div>
-
-        {centerKey && (
-          <p className="mt-4 text-sm">
-            {ar ? "مفلتر بسنتر: " : "Filtered by center: "}<b>{centerGroups.find((g) => g.key === centerKey)?.name ?? centerKey}</b>{" "}
-            <Button type="button" size="sm" variant="ghost" onClick={() => setCenterKey(null)}>{ar ? "إلغاء" : "Clear"}</Button>
-          </p>
-        )}
-
-        <section className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {listings.isLoading ? (
-            <p className="text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
-          ) : shown.length === 0 ? (
-            <p className="text-muted-foreground">
-              {mode || gov || area || centerKey || slotFilter
-                ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
-                : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
-            </p>
-          ) : (
-            shown.map((l) => (
-              <article key={l.teacher_id} className="surface flex h-full flex-col rounded-2xl p-5">
-                <div className="flex items-center gap-3">
-                  <TeacherPhoto path={l.photo_path} name={l.display_name} />
-                  <div>
-                    <h2 className="font-display text-lg font-bold">{l.display_name}</h2>
-                    {l.grade_levels && <p className="text-xs text-muted-foreground">{l.grade_levels}</p>}
-                  </div>
-                </div>
-                {l.bio && (() => {
-                  const long = l.bio.length > 120;
-                  const open = openBio.includes(l.teacher_id);
-                  return <>
-                    <p className={"mt-3 text-sm text-muted-foreground" + (long && !open ? " line-clamp-3" : "")}>{l.bio}</p>
-                    {long && <button type="button" onClick={() => setOpenBio(open ? openBio.filter((id) => id !== l.teacher_id) : [...openBio, l.teacher_id])} className="mt-1 self-start text-xs font-semibold text-primary hover:underline">{open ? (ar ? "أقل" : "Show less") : (ar ? "المزيد" : "More")}</button>}
-                  </>;
-                })()}
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {l.subjects.map((s) => (
-                    <Badge key={s} variant="secondary">{subjectLabel(s, locale, catalog.data)}</Badge>
-                  ))}
-                </div>
-                {(l.teaches_online || l.teaches_in_person || l.teaches_at_center) && (
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {l.teaches_online && <Badge>{ar ? "أونلاين" : "Online"}</Badge>}
-                    {l.teaches_in_person && <Badge>{ar ? "حضوري" : "In person"}</Badge>}
-                    {l.teaches_at_center && <Badge>{ar ? "سنتر" : "Center"}</Badge>}
-                  </div>
-                )}
-                {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).length > 0 && (
-                  <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                    {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).map((c) => (
-                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</li>
-                    ))}
-                  </ul>
-                )}
-                {(() => {
-                  const gs = found.get(l.teacher_id)?.groups ?? [];
-                  if (!gs.length) return search.isSuccess ? <p className="mt-3 text-xs text-muted-foreground">{ar ? "لم يحدد مواعيده بعد" : "Schedule not set yet"}</p> : null;
-                  const sum = groupSummary(gs);
-                  const tc = found.get(l.teacher_id)?.centers ?? [];
-                  const blocks: { key: string; title: string; sub: string; items: TeacherGroup[] }[] = [];
-                  const online = gs.filter((g) => g.mode === "online");
-                  const inPerson = gs.filter((g) => g.mode === "in_person");
-                  if (online.length) blocks.push({ key: "online", title: ar ? "أونلاين" : "Online", sub: "", items: online });
-                  if (inPerson.length) blocks.push({ key: "in_person", title: ar ? "حضوري" : "In person", sub: "", items: inPerson });
-                  for (const cid of Array.from(new Set(gs.filter((g) => g.mode === "center").map((g) => g.center_id)))) {
-                    const c = tc.find((x) => x.id === cid);
-                    blocks.push({ key: `c:${cid}`, title: c?.name || (ar ? "سنتر" : "Center"), sub: c ? [c.address, c.area, governorateLabel(c.governorate ?? "", locale)].filter(Boolean).join(" · ") : "", items: gs.filter((g) => g.mode === "center" && g.center_id === cid) });
-                  }
-                  return (
-                    <div className="mt-3 text-xs">
-                      <p className="font-semibold text-foreground">{ar ? `${sum.count} ${sum.count === 1 ? "مجموعة" : "مجموعات"} · ${sum.freeSeats} مكان فاضي` : `${sum.count} group(s) · ${sum.freeSeats} free seat(s)`}</p>
-                      <div className="mt-1 space-y-2">
-                        {blocks.map((b) => (
-                          <div key={b.key} className="rounded-md border border-border p-2">
-                            <p className="break-words font-semibold text-foreground">{b.title}</p>
-                            {b.sub && <p className="break-words text-muted-foreground">{b.sub}</p>}
-                            <ul className="mt-1 space-y-1">
-                              {b.items.map((g) => (
-                                <li key={g.id} className="border-t border-border/60 pt-1">
-                                  {g.label && <span className="font-semibold text-foreground">{g.label} · </span>}
-                                  <span className="text-muted-foreground">{daysText(g.weekdays, ar)} · {hoursText(g.start_hour, g.end_hour, ar)}</span>
-                                  <span className={"block " + (seatState(g) === "full" ? "font-semibold text-destructive" : "font-semibold text-green-600")}>{seatState(g) === "full" ? (ar ? "مكتمل" : "Full") : ar ? `${g.seats_free} مكان فاضي من ${g.seats_total}` : `${g.seats_free} free of ${g.seats_total}`}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-                <div className="mt-auto pt-4">
-                  {!user ? (
-                    <Button asChild className="w-full"><Link to="/auth">{ar ? "سجّل الدخول لتقديم طلب" : "Sign in to request"}</Link></Button>
-                  ) : (role === "teacher" && !teacherParent) || role === "admin" || l.teacher_id === user.id ? null : openFor === l.teacher_id ? (
-                    <RequestForm listing={l} role={teacherParent ? "parent" : role} defaultSubject={subject} onDone={() => setOpenFor(null)} />
-                  ) : (
-                    <Button className="w-full" onClick={() => setOpenFor(l.teacher_id)}>
-                      <Send className="size-4" /> {ar ? "اطلب الانضمام" : "Request to join"}
-                    </Button>
-                  )}
-                </div>
-              </article>
-            ))
-          )}
-        </section>
-
-        </div>
-
-        <div className={tab === "centers" ? "" : "hidden"}>
-        {centerGroups.length > 0 && (
-          <section>
-            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {centerGroups.map((g) => (
-                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => { if (centerKey === g.key) { setCenterKey(null); } else { setCenterKey(g.key); setTabSel("teachers"); } }}
-                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
-                  <p className="break-words font-semibold">{g.name}</p>
-                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-        {centerGroups.length === 0 && <p className="text-muted-foreground">{ar ? "لا توجد سناتر مسجلة حاليًا." : "No centers listed yet."}</p>}
-        </div>
-
-        <div className={tab === "requests" ? "" : "hidden"}>
-        {!!myRequests.data?.length && (
-          <section>
-            <h2 className="font-display text-xl font-bold">{ar ? "طلباتي" : "My requests"}</h2>
-            <div className="surface mt-3 divide-y divide-border rounded-2xl">
-              {myRequests.data.map((r) => (
-                <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-4 text-sm">
-                  <span>
-                    <b>{nameOf(r.teacher_id)}</b>
-                    {r.subject && ` · ${subjectLabel(r.subject, locale, catalog.data)}`}
-                    {r.student_name && ` · ${r.student_name}`}
-                  </span>
-                  <Badge variant={r.status === "approved" ? "default" : "outline"}>{statusLabel(r.status)}</Badge>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
-        {!myRequests.data?.length && <p className="text-muted-foreground">{ar ? "لا توجد طلبات بعد." : "No requests yet."}</p>}
-        </div>
-      </main>
-    </div>
-  );
-}
-
-function RequestForm({ listing, role, defaultSubject, onDone }: { listing: Listing; role?: string | undefined; defaultSubject?: string | undefined; onDone: () => void }) {
-  const { locale } = useI18n();
-  const catalog = useSuspenseQuery(publicSubjectsOptions);
-  const ar = locale === "ar";
-  const { user } = useSession();
+  const role = useRole(user);
   const qc = useQueryClient();
-  const [subject, setSubject] = useState(defaultSubject && listing.subjects.includes(defaultSubject) ? defaultSubject : listing.subjects[0] ?? "");
-  const [message, setMessage] = useState("");
-  const [childId, setChildId] = useState("");
-  const isParent = role === "parent";
+  const courses = useQuery({ queryKey: ["courses"], queryFn: listMyCourses });
+  const dashboard = useQuery({ queryKey: ["teacher-dashboard"], queryFn: () => getTeacherDashboard() });
+  const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
+  const [title, setTitle] = useState("");
+  const [subject, setSubject] = useState("");
+  const [grade, setGrade] = useState("");
 
-  const children = useQuery({
-    queryKey: ["my-children-list"],
-    enabled: isParent,
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("list_my_children");
-      if (error) throw error;
-      return data ?? [];
-    },
-  });
+  const data = dashboard.data as DashboardData | undefined;
+  const dashReady = dashboard.isSuccess && !!data;
+  const groups = data?.courses ?? [];
+  const students = data?.students ?? [];
 
-  const send = useMutation({
-    mutationFn: async () => {
-      if (!user) throw new Error(ar ? "سجّل الدخول أولًا" : "Sign in first");
-      const studentId = isParent ? childId : user.id;
-      if (!studentId) throw new Error(ar ? "اختر الابن أولًا" : "Choose a child first");
-      const { error } = await supabase.from("join_requests").insert({
-        teacher_id: listing.teacher_id,
-        student_id: studentId,
-        requested_by: user.id,
-        subject: subject || null,
-        message: message.trim() || null,
-      });
-      if (error) throw error;
+  const totalStudents = new Set(students.map((s) => s.studentId)).size;
+  const percents = students.filter((s) => s.percentage !== null).map((s) => s.percentage as number);
+  const avgProgress = percents.length ? Math.round(percents.reduce((a, b) => a + b, 0) / percents.length) : null;
+
+  const create = useMutation({
+    mutationFn: () =>
+      {
+      if (!user) throw new Error("Please sign in");
+      return createCourse({ title, subject, grade_level: grade, content_language: "ar", teacher_id: user.id });
     },
     onSuccess: () => {
-      toast.success(ar ? "تم إرسال الطلب للمدرس" : "Request sent to the teacher");
-      qc.invalidateQueries({ queryKey: ["my-join-requests"] });
-      onDone();
+      setTitle("");
+      setSubject("");
+      setGrade("");
+      qc.invalidateQueries({ queryKey: ["courses"] });
+      qc.invalidateQueries({ queryKey: ["teacher-dashboard"] });
+      toast.success(tr("تم إنشاء المقرر"));
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => toast.error(message(e.message)),
   });
 
-  const selectCls = "h-10 w-full rounded-md border border-input bg-background px-3 text-sm";
   return (
-    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); send.mutate(); }}>
-      {isParent && (
-        children.data?.length ? (
-          <select className={selectCls} value={childId} onChange={(e) => setChildId(e.target.value)} required>
-            <option value="">{ar ? "اختر الابن" : "Choose child"}</option>
-            {children.data.map((c) => <option key={c.student_id} value={c.student_id}>{c.full_name || c.email}</option>)}
-          </select>
-        ) : (
-          <p className="text-xs text-muted-foreground">{ar ? "اربط حساب ابنك أولًا من لوحة ولي الأمر." : "Link your child first from the parent dashboard."}</p>
-        )
+    <AppShell title={tr("لوحة المعلم")} subtitle={tr("مجموعاتك وطلابك وتقاريرهم في مكان واحد")} homeTo="/teacher">
+      {user && role.data === "teacher" && <TeacherSubscription userId={user.id} />}
+      {user && role.data === "teacher" && <ParentModeCard />}
+      {user && <AdminMessagesInbox audience="teachers" />}
+      {user && (
+        <TeacherDirectoryPanel
+          userId={user.id}
+          courses={courses.data ?? []}
+          coursesTab={
+            <>
+              <form
+                className="surface mb-8 grid gap-3 rounded-2xl p-4 sm:grid-cols-[2fr_1fr_1fr_auto]"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (title.trim() && user) create.mutate();
+                }}
+              >
+                <Input placeholder={tr("اسم المقرر")} value={title} onChange={(e) => setTitle(e.target.value)} required />
+                <Input placeholder={tr("المادة")} value={subject} onChange={(e) => setSubject(e.target.value)} />
+                <Input placeholder={tr("الصف")} value={grade} onChange={(e) => setGrade(e.target.value)} />
+                <Button type="submit" disabled={create.isPending}>
+                  <Plus className="size-4" /> {tr("مقرر جديد")}
+                </Button>
+              </form>
+
+              <div className="mb-8 grid gap-3 sm:grid-cols-3">
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <BookOpen className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady ? groups.length : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("مجموعات (مقررات)")}</div>
+                  </div>
+                </div>
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <Users className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady ? totalStudents : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("إجمالي الطلاب")}</div>
+                  </div>
+                </div>
+                <div className="surface flex items-center gap-3 rounded-2xl p-4">
+                  <TrendingUp className="size-6 shrink-0 text-primary" />
+                  <div>
+                    <div className="text-2xl font-bold">{dashReady && avgProgress !== null ? `${avgProgress}%` : "—"}</div>
+                    <div className="text-sm text-muted-foreground">{tr("متوسط النتائج")}</div>
+                  </div>
+                </div>
+              </div>
+
+              {dashboard.isLoading ? (
+                <p className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>
+              ) : dashboard.isError ? (
+                <p className="text-muted-foreground">{tr("تعذر تحميل بيانات الطلاب.")}</p>
+              ) : groups.length === 0 ? (
+                <p className="text-muted-foreground">{tr("لا توجد مقررات بعد. أنشئ أول مقرر بالأعلى.")}</p>
+              ) : (
+                <div className="space-y-4">
+                  {groups.map((g, index) => {
+                    const rows = students.filter((s) => s.courseId === g.id);
+                    const groupPercents = rows.filter((r) => r.percentage !== null).map((r) => r.percentage as number);
+                    const groupAvg = groupPercents.length
+                      ? Math.round(groupPercents.reduce((a, b) => a + b, 0) / groupPercents.length)
+                      : null;
+                    const isOpen = openMap[g.id] ?? index === 0;
+                    return (
+                      <section key={g.id} className="surface overflow-hidden rounded-2xl">
+                        <div className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <BookOpen className="size-5 shrink-0 text-primary" />
+                              <Link
+                                to="/course/$courseId"
+                                params={{ courseId: g.id }}
+                                className="font-display text-lg font-bold underline-offset-4 hover:underline"
+                              >
+                                {g.title}
+                              </Link>
+                              <Badge variant={g.status === "published" ? "default" : "secondary"}>
+                                {g.status === "published" ? tr("منشور") : tr("مسودة")}
+                              </Badge>
+                            </div>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {[g.subject, g.grade_level].filter(Boolean).join(" · ") || "—"}
+                              {" · "}
+                              {rows.length === 0 ? tr("لا يوجد طلاب") : rows.length === 1 ? tr("طالب واحد") : rows.length === 2 ? tr("طالبان") : rows.length <= 10 ? tr("{0} طلاب", rows.length) : tr("{0} طالبًا", rows.length)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            {groupAvg !== null && (
+                              <div className="hidden text-center sm:block">
+                                <div className="h-2 w-28 overflow-hidden rounded-full bg-muted">
+                                  <div className="h-full rounded-full bg-primary" style={{ width: `${groupAvg}%` }} />
+                                </div>
+                                <span className="text-xs text-muted-foreground">
+                                  {tr("متوسط نتائج المجموعة {0}%", groupAvg)}
+                                </span>
+                              </div>
+                            )}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setOpenMap((m) => ({ ...m, [g.id]: !isOpen }))}
+                            >
+                              {isOpen ? (
+                                <>
+                                  <ChevronUp className="size-4" /> {tr("إخفاء التفاصيل")}
+                                </>
+                              ) : (
+                                <>
+                                  <ChevronDown className="size-4" /> {tr("عرض التفاصيل")}
+                                </>
+                              )}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {isOpen && (
+                          rows.length === 0 ? (
+                            <p className="border-t border-border p-5 text-sm text-muted-foreground">
+                              {tr("لا يوجد طلاب مسجلون بعد في هذه المجموعة.")}
+                            </p>
+                          ) : (
+                            <div className="overflow-x-auto border-t border-border">
+                              <table className="w-full min-w-[640px] text-sm">
+                                <thead>
+                                  <tr className="text-start text-muted-foreground">
+                                    <th className="p-3 text-start font-medium">{tr("الطالب")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("التقدم")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("النسبة")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("الحالة")}</th>
+                                    <th className="p-3 text-start font-medium">{tr("التقرير")}</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {rows.map((s) => (
+                                    <tr key={`${s.courseId}-${s.studentId}`} className="border-t border-border/50">
+                                      <td className="p-3">
+                                        <div className="font-medium">{s.name === "طالب" ? tr("طالب") : s.name}</div>
+                                        {s.email && <div className="text-xs text-muted-foreground">{s.email}</div>}
+                                      </td>
+                                      <td className="p-3">
+                                        <div className="flex items-center gap-2">
+                                          <div className="h-2 w-20 overflow-hidden rounded-full bg-muted">
+                                            <div
+                                              className="h-full rounded-full bg-primary"
+                                              style={{ width: `${s.total > 0 ? Math.round((s.completed / s.total) * 100) : 0}%` }}
+                                            />
+                                          </div>
+                                          <span>
+                                            {s.completed}/{s.total} {tr("نشاط")}
+                                          </span>
+                                        </div>
+                                      </td>
+                                      <td className="p-3">{s.percentage !== null ? `${s.percentage}%` : "—"}</td>
+                                      <td className="p-3">
+                                        <Badge
+                                          variant={
+                                            s.status === "completed"
+                                              ? "default"
+                                              : s.status === "in_progress"
+                                                ? "secondary"
+                                                : "outline"
+                                          }
+                                        >
+                                          {s.status === "completed"
+                                            ? tr("أكمل كل الأنشطة")
+                                            : s.status === "in_progress"
+                                              ? tr("قيد التقدم")
+                                              : tr("لم يبدأ")}
+                                        </Badge>
+                                      </td>
+                                      <td className="p-3">
+                                        <Link
+                                          to="/course/$courseId"
+                                          params={{ courseId: s.courseId }}
+                                          className="text-primary underline-offset-4 hover:underline"
+                                        >
+                                          {tr("عرض التقرير")}
+                                        </Link>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )
+                        )}
+                      </section>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          }
+        />
       )}
-      {listing.subjects.length > 0 && (
-        <select className={selectCls} value={subject} onChange={(e) => setSubject(e.target.value)}>
-          {listing.subjects.map((s) => <option key={s} value={s}>{subjectLabel(s, locale, catalog.data)}</option>)}
-        </select>
-      )}
-      <Textarea rows={2} placeholder={ar ? "رسالة للمدرس (اختياري): الصف، المدرسة…" : "Message (optional): grade, school…"} value={message} onChange={(e) => setMessage(e.target.value)} />
-      <div className="flex gap-2">
-        <Button type="submit" className="flex-1" disabled={send.isPending}>{ar ? "إرسال الطلب" : "Send request"}</Button>
-        <Button type="button" variant="ghost" onClick={onDone}>{ar ? "إلغاء" : "Cancel"}</Button>
-      </div>
-    </form>
+    </AppShell>
   );
 }
