@@ -38,7 +38,7 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
   const deleteBatch = useServerFn(deleteActivityFn);
   const batchDeletion = useMutation({ mutationFn: (activityId: string) => deleteBatch({ data: { activityId } }), onSuccess: () => { toast.success(tr("تم حذف الدفعة")); refresh(); }, onError: (e: Error) => toast.error(message(e.message)) });
   const imageFn = useServerFn(setQuestionImage);
-  const imaging = useMutation({ mutationFn: (a: { questionId: string; remove?: boolean }) => imageFn({ data: a }), onSuccess: () => { toast.success(tr("تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال")); refresh(); }, onError: (e: Error) => toast.error(message(e.message)) });
+  const imaging = useMutation({ mutationFn: (a: { questionId: string; remove?: boolean }) => imageFn({ data: a }), onSuccess: r => { if (r?.imageUnavailable) toast.warning(tr("تعذّر توليد صورة الآن. السؤال محفوظ بدون صورة، ويمكنك المحاولة لاحقًا من زر «توليد صورة للسؤال»")); else toast.success(tr("تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال")); refresh(); }, onError: (e: Error) => toast.error(message(e.message)) });
   const pres = usePresentations(courseId);
   const generation = useMutation({
     mutationFn: () => qType === "exam" ? exam({ data: { lessonId, topic, count, age, grade, language } }) : generate({ data: { courseId, unitId: unitId || undefined, lessonId: lessonId || undefined, topic, count, age, grade, language, kind: qType === "homework" ? "homework" : "practice" } }),
