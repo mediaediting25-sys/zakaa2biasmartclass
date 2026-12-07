@@ -17,7 +17,8 @@ export function CourseGroups({ courseId }: { courseId: string }) {
   const ar = locale === "ar";
   const qc = useQueryClient();
   const [name, setName] = useState("");
-  const refresh = () => qc.invalidateQueries({ queryKey: ["course-groups", courseId] });
+  // Publishing reads its own group-counts query, so a group or student change must invalidate that too or the publish button stays disabled.
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["course-groups", courseId] }); qc.invalidateQueries({ queryKey: ["course-group-counts", courseId] }); };
   const fail = (e: Error) => toast.error(/duplicate|unique/i.test(e.message) ? (ar ? "اسم المجموعة موجود بالفعل" : "A group with this name already exists") : (ar ? "تعذر تنفيذ الطلب. حاول مرة أخرى" : "Could not complete the request. Try again"));
 
   const data = useQuery({
