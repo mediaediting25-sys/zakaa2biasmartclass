@@ -79,27 +79,15 @@ function Landing() {
     <div className="min-h-screen">
       <SiteHeader />
 
-      <div
-        className="relative w-full"
-        style={{
-          maskImage: "linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 6%, #000 94%, transparent 100%)",
-        }}
-      >
-        <img
-          src={heroBanner}
-          width={1672}
-          height={941}
-          fetchPriority="high"
-          decoding="async"
-          alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
-          className="block h-auto max-h-[45vh] w-full object-cover object-top sm:max-h-[55vh] lg:max-h-[65vh]"
-          style={{
-            maskImage: "linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%)",
-            WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 62%, transparent 100%)",
-          }}
-        />
-      </div>
+      <img
+        src={heroBanner}
+        width={1672}
+        height={941}
+        fetchPriority="high"
+        decoding="async"
+        alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
+        className="block h-auto w-full"
+      />
 
       <section className="gradient-hero hero-section">
         <div className="mx-auto grid min-h-[620px] w-full max-w-6xl items-center gap-12 px-4 py-16 md:py-20 lg:grid-cols-[1.02fr_.98fr]">
@@ -130,10 +118,11 @@ function Landing() {
                 ? "ارفع ملف المنهج والامتحانات السابقة، وذكاؤبيا سمارت كلاس يطلعلك وحدات ودروس وأهداف وأسئلة مقترحة. راجع واعتمد بنفسك، ومفيش حاجة بتوصل لطالبك قبل موافقتك."
                 : "Upload your syllabus and past exams, and Zakaa2obia Smart class drafts units, lessons, objectives and questions. Review and approve them yourself. Nothing reaches your student before you approve it."}
             </p>
-            <p className="mt-3 text-sm font-medium text-primary sm:text-base">
-              {ar
-                ? "فهرس كامل للمعلمين والسناتر — عشان ولي الأمر يختار بسهولة."
-                : "A full directory of teachers and centers, so parents can choose easily."}
+            <p className="mt-3 text-sm font-medium sm:text-base">
+              <mark className="rounded-md bg-accent/30 px-2 py-1 font-extrabold text-foreground ring-1 ring-accent/40">
+                {ar ? "فهرس كامل للمعلمين والسناتر" : "A full directory of teachers and centers"}
+              </mark>
+              <span className="ms-1 text-primary">{ar ? "— عشان ولي الأمر يختار بسهولة." : ", so parents can choose easily."}</span>
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg">
