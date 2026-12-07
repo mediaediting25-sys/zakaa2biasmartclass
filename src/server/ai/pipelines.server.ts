@@ -436,7 +436,7 @@ function structurallyValid(q: GenQ) {
 export async function generateLessonQuestions(
   admin: Admin,
   lessonId: string,
-  opts: AssessmentOptions & { examPatterns?: string | null; homework?: boolean },
+  opts: AssessmentOptions & { examPatterns?: string | null; homework?: boolean; attachTo?: string },
 ): Promise<{ created: number; warnings: string[] }> {
   if (opts.language === "both") {
     const ar = await generateLessonQuestions(admin, lessonId, { ...opts, language: "ar" });
@@ -581,35 +581,45 @@ supported = the question and answer are fully supported by the source; answer_co
   );
   const byIdx = new Map(ver.verdicts.map((v) => [v.index, v]));
 
+  // Never keep more than the teacher asked for: the spares exist to survive rejections, not to enlarge the batch.
   const passedCandidates = candidates.filter((_q, i) => {
     const v = byIdx.get(i);
     return v?.supported && v.answer_correct && v.distractors_wrong && v.single_best_answer;
-  });
+  }).slice(0, opts.count);
   if (!passedCandidates.length) return { created: 0, warnings: [...warnings, "لم يجتز أي سؤال المراجعة"] };
   const activityKind = opts.homework ? "homework" : opts.examPatterns ? "exam" : "practice";
-  const { count: sameKindCount } = await admin.from("activities").select("id", { count: "exact", head: true }).eq("lesson_id", lessonId).eq("kind", activityKind);
-  const activityTitle = buildActivityTitle({ language: opts.language, homework: !!opts.homework, exam: !!opts.examPatterns, lessonTitle: lesson.title, sequence: (sameKindCount ?? 0) + 1 });
-  const { data: activity, error: activityError } = await admin.from("activities").insert({
-    course_id: lesson.course_id, lesson_id: lessonId,
-    title: activityTitle,
-    kind: opts.homework ? "homework" : opts.examPatterns ? "exam" : "practice", status: "draft",
-    target_age: opts.age, target_grade: opts.grade || null, target_topic: opts.topic || null,
-  }).select("id").single();
-  if (activityError || !activity) throw activityError ?? new Error("تعذر حفظ الدفعة");
+  let activityId = opts.attachTo ?? "";
+  if (!activityId) {
+    const { count: sameKindCount } = await admin.from("activities").select("id", { count: "exact", head: true }).eq("lesson_id", lessonId).eq("kind", activityKind);
+    const activityTitle = buildActivityTitle({ language: opts.language, homework: !!opts.homework, exam: !!opts.examPatterns, lessonTitle: lesson.title, sequence: (sameKindCount ?? 0) + 1 });
+    const { data: activity, error: activityError } = await admin.from("activities").insert({
+      course_id: lesson.course_id, lesson_id: lessonId,
+      title: activityTitle,
+      kind: opts.homework ? "homework" : opts.examPatterns ? "exam" : "practice", status: "draft",
+      target_age: opts.age, target_grade: opts.grade || null, target_topic: opts.topic || null,
+    }).select("id").single();
+    if (activityError || !activity) throw activityError ?? new Error("تعذر حفظ الدفعة");
+    activityId = activity.id;
+  }
+  // When appending to an existing batch, keep numbering after the questions already in it.
+  let positionBase = 0;
+  if (opts.attachTo) {
+    const { count: existing } = await admin.from("questions").select("id", { count: "exact", head: true }).eq("activity_id", activityId);
+    positionBase = existing ?? 0;
+  }
   const skillToObj = new Map((objectives ?? []).map((o) => [(o.skill ?? "").trim(), o.id]));
 
-  const activityId = activity.id;
-  let created = 0;
-  const rows = candidates.flatMap((q, i) => {
+  for (const [i, q] of candidates.entries()) {
     const v = byIdx.get(i);
     const passed = !!v && v.supported && v.answer_correct && v.distractors_wrong && v.single_best_answer;
-    if (!passed) {
-      warnings.push(`استبعد المدقق سؤالًا: ${v?.issues || q.stem.slice(0, 60)}`);
-      return [];
-    }
-    const confidence = Number((Math.min(q.confidence, q.support) * (passed ? 1 : 0.6)).toFixed(2));
+    if (!passed) warnings.push(`استبعد المدقق سؤالًا: ${v?.issues || q.stem.slice(0, 60)}`);
+  }
+  let created = 0;
+  const rows = passedCandidates.map((q, position) => {
+    const v = byIdx.get(candidates.indexOf(q));
+    const confidence = Number((Math.min(q.confidence, q.support)).toFixed(2));
     created++;
-    return [{
+    return {
       course_id: lesson.course_id,
       activity_id: activityId,
       objective_id: skillToObj.get(q.skill.trim()) ?? objectives?.[0]?.id ?? null,
@@ -624,14 +634,20 @@ supported = the question and answer are fully supported by the source; answer_co
       source_document_id: lesson.source_document_id,
       source_quote: q.source_quote,
       verification: { quote_support: q.support, ...(v ?? {}), model: provider.model },
-      position: i,
+      position: positionBase + position,
       status: "draft" as const,
-    }];
+    };
   });
   if (rows.length) {
     const { error } = await admin.from("questions").insert(rows);
     if (error) throw error;
   }
-  if (created < opts.count) warnings.push(`تم حفظ ${created} من ${opts.count} سؤال؛ استُبعدت الأسئلة المكررة أو غير الموثقة دون إعادة التوليد تلقائيًا.`);
+  // A shortfall gets exactly one more pass, appended to the same activity, never a loop.
+  if (created < opts.count && !opts.attachTo) {
+    const topUp = await generateLessonQuestions(admin, lessonId, { ...opts, count: opts.count - created, attachTo: activityId });
+    created += topUp.created;
+    warnings.push(...topUp.warnings);
+  }
+  if (created < opts.count) warnings.push(`تم حفظ ${created} من ${opts.count} سؤال؛ استُبعدت الأسئلة المكررة أو غير الموثقة.`);
   return { created, warnings };
 }
