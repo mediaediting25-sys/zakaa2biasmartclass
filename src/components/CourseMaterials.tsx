@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { untyped } from "@/lib/center-catalog";
+import { GroupPublishDialog, groupPublishError, publishedToNames, useCourseGroups, useGroupPublications } from "./GroupPublish";
 import { MAX_UPLOAD_BYTES } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 
@@ -164,9 +166,15 @@ function MaterialTabs({ items, render }: { items: Material[]; render: (m: Materi
 }
 
 export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
-  const { tr, message } = useI18n();
+  const { tr, message, locale } = useI18n();
   const qc = useQueryClient();
   const list = useMaterials(courseId);
+  const groupsQ = useCourseGroups(courseId);
+  const groups = groupsQ.data?.groups ?? [];
+  // A material is published to groups like a question is: never while no group holds a student.
+  const canPublish = groups.some((g) => g.students > 0);
+  const pubs = useGroupPublications(courseId, groups.length > 0);
+  const [picking, setPicking] = useState<{ id: string; title: string } | null>(null);
   const [kind, setKind] = useState<Kind>("lesson");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -192,12 +200,33 @@ export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
     onSuccess: () => { toast.success(tr("تمت الإضافة — انشرها ليراها الطلاب")); setTitle(""); setDescription(""); setLink(""); setFile(null); refresh(); },
     onError: (e: Error) => toast.error(message(e.message)),
   });
-  const toggle = useMutation({
+  const publishTo = useMutation({
+    mutationFn: async (a: { id: string; groupIds: string[] }) => {
+      const { error } = await untyped.rpc("publish_item_to_groups", { _course_id: courseId, _item_type: "material", _item_id: a.id, _group_ids: a.groupIds });
+      if (error) throw new Error(error.message);
+      const { error: statusError } = await supabase.from("course_materials").update({ status: "published" }).eq("id", a.id);
+      if (statusError) throw statusError;
+    },
+    onSuccess: (_r, a) => {
+      const names = groups.filter((g) => a.groupIds.includes(g.id)).map((g) => g.name);
+      if (names.length) toast.success(tr("منشور لمجموعة: {0}", names.join(locale === "ar" ? "، " : ", ")));
+      refresh();
+      qc.invalidateQueries({ queryKey: ["group-publications", courseId] });
+    },
+    onError: (e: Error) => toast.error(groupPublishError(message(e.message), locale === "ar")),
+  });
+  const unpublish = useMutation({
     mutationFn: async (m: Material) => {
-      const { error } = await supabase.from("course_materials").update({ status: m.status === "published" ? "draft" : "published" }).eq("id", m.id);
+      const ids = groups.map((g) => g.id);
+      if (ids.length) {
+        const { error } = await untyped.rpc("unpublish_item_from_groups", { _course_id: courseId, _item_type: "material", _item_id: m.id, _group_ids: ids });
+        if (error) throw new Error(error.message);
+      }
+      const { error } = await supabase.from("course_materials").update({ status: "draft" }).eq("id", m.id);
       if (error) throw error;
     },
-    onSuccess: refresh, onError: (e: Error) => toast.error(message(e.message)),
+    onSuccess: () => { refresh(); qc.invalidateQueries({ queryKey: ["group-publications", courseId] }); },
+    onError: (e: Error) => toast.error(message(e.message)),
   });
   const remove = useMutation({
     mutationFn: async (m: Material) => {
@@ -242,12 +271,21 @@ export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
           render={(m) => (
             <MaterialRow key={m.id} m={m}>
               <Badge variant={m.status === "published" ? "default" : "secondary"}>{m.status === "published" ? tr("منشور") : tr("مسودة")}</Badge>
-              <Button size="sm" onClick={() => toggle.mutate(m)}>{m.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}</Button>
+              {m.status === "published" && publishedToNames(pubs.data, groups, m.id).length > 0 && (
+                <span className="text-xs text-muted-foreground">{tr("منشور لمجموعة: {0}", publishedToNames(pubs.data, groups, m.id).join(locale === "ar" ? "، " : ", "))}</span>
+              )}
+              <Button size="sm" disabled={publishTo.isPending || unpublish.isPending || (m.status !== "published" && !canPublish)}
+                title={m.status !== "published" && !canPublish ? tr("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر") : undefined}
+                onClick={() => { if (m.status === "published") unpublish.mutate(m); else setPicking({ id: m.id, title: m.title }); }}>
+                {m.status === "published" ? tr("إلغاء النشر") : tr("نشر للطلاب")}
+              </Button>
               <Button size="icon" variant="ghost" aria-label={tr("حذف")} onClick={() => { if (confirm(tr("حذف هذه المادة؟"))) remove.mutate(m); }}><Trash2 className="size-4" /></Button>
             </MaterialRow>
           )}
         />
       </div>
+      <GroupPublishDialog courseId={courseId} open={!!picking} onOpenChange={(v) => { if (!v) setPicking(null); }} itemLabel={picking?.title} busy={publishTo.isPending}
+        onConfirm={(ids) => { if (picking) publishTo.mutate({ id: picking.id, groupIds: ids }); setPicking(null); }} />
     </section>
   );
 }
