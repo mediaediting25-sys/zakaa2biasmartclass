@@ -72,7 +72,39 @@ export async function listDocuments(courseId: string) {
   return data ?? [];
 }
 
+/**
+ * The name a teacher ends up with after downloading the same file twice: "book (1).pdf". That copy
+ * marker is dropped before the name is stored, so the copy lands on the same (course_id, file_name)
+ * row instead of becoming a second document. Numbered names such as "1-الوحدة.pdf" are left alone,
+ * because teachers use numbers to tell units apart.
+ */
+export function cleanDocumentName(raw: string) {
+  const base = raw.replace(/[\u200B-\u200F\uFEFF]/g, "").trim().replace(/\s+/g, " ");
+  const dot = base.lastIndexOf(".");
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  const extension = dot > 0 ? base.slice(dot) : "";
+  const cleaned = stem.replace(/\s*\(\d{1,3}\)$/, "").replace(/\s+$/, "");
+  return cleaned ? cleaned.concat(extension) : base;
+}
+
+// One request per file even when the handler is entered twice (a double click, or a retried submit).
+const inFlightUploads = new Map<string, Promise<string>>();
+
 export async function uploadCourseDocument(input: {
+  courseId: string;
+  userId: string;
+  file: File;
+  category: "curriculum" | "previous_exams" | "other";
+}) {
+  const key = `${input.courseId}:${cleanDocumentName(input.file.name)}`;
+  const running = inFlightUploads.get(key);
+  if (running) return running;
+  const task = saveCourseDocument(input).finally(() => inFlightUploads.delete(key));
+  inFlightUploads.set(key, task);
+  return task;
+}
+
+async function saveCourseDocument(input: {
   courseId: string;
   userId: string;
   file: File;
@@ -87,7 +119,7 @@ export async function uploadCourseDocument(input: {
 
   // One row per file per course. The unique index (course_id, file_name) makes this atomic, so two
   // uploads of the same file that arrive at the same moment still land on one row instead of racing.
-  const fileName = file.name.replace(/[\u200B-\u200F\uFEFF]/g, "").trim().replace(/\s+/g, " ");
+  const fileName = cleanDocumentName(file.name);
   const row = {
     course_id: courseId,
     uploaded_by: userId,
