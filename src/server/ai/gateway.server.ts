@@ -353,7 +353,11 @@ export const cloudflareProvider: AiProvider = {
     }
     let parsed: { result?: { response?: unknown }; success?: boolean };
     try { parsed = JSON.parse(raw) as typeof parsed; } catch { throw new AiError("وصل رد غير صالح من Cloudflare AI", 502); }
-    const text = typeof parsed.result?.response === "string" ? parsed.result.response.trim() : "";
+    const response = parsed.result?.response;
+    // With response_format json_object, Workers AI returns the parsed object rather than a string. Reading only
+    // the string form made a perfectly good answer look like an empty response.
+    if (response && typeof response === "object") return response as T;
+    const text = typeof response === "string" ? response.trim() : "";
     if (!text) throw new AiError("لم يُرجع Cloudflare AI محتوى", 502);
     return parseJson<T>(text, "Cloudflare AI");
   },
