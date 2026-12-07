@@ -483,12 +483,22 @@ export async function generateLessonQuestions(
   const pageMap = new Map((pageRows ?? []).map((p) => [p.page_number, p.text_content ?? ""]));
   const source = chunks.map((c) => `[p.${c.page_number}] ${c.content}`).join("\n\n");
 
-  const { data: previousQuestions, error: previousError } = await admin.from("questions").select("stem").eq("course_id", lesson.course_id);
+  // The hard duplicate check looks at this lesson only: the same fact may legitimately be tested in another lesson,
+  // and comparing against the whole course used to throw away every fresh question once a lesson had a few sets.
+  const { data: lessonActivities } = await admin.from("activities").select("id").eq("lesson_id", lessonId);
+  const lessonActivityIds = (lessonActivities ?? []).map((a: { id: string }) => a.id);
+  const { data: previousQuestions, error: previousError } = lessonActivityIds.length
+    ? await admin.from("questions").select("stem").in("activity_id", lessonActivityIds)
+    : { data: [] as { stem: string }[], error: null };
   if (previousError) throw previousError;
   const previousStems = (previousQuestions ?? []).map(q => q.stem);
   const previousQs = previousStems.map(stem => ({ stem, correct_answer: null as string | null }));
-  // Ask for a few extra questions so duplicates removed by the server check do not leave the set short.
-  const requested = opts.count + Math.min(3, Math.ceil(opts.count / 3));
+  // Prompt hint only (not a rejection rule): every question already in the course, so the model avoids repeating any.
+  const { data: courseQuestions } = await admin.from("questions").select("stem").eq("course_id", lesson.course_id).limit(500);
+  const avoidStems = (courseQuestions ?? []).map(q => q.stem).slice(-250);
+  // Ask for extra questions so duplicates removed by the server check do not leave the set short. A small request
+  // used to ask for only one spare (count 1 -> 2), so two rejected candidates meant zero questions and no retry.
+  const requested = opts.count + Math.max(2, Math.ceil(opts.count / 2));
 
   // Few-shot from teacher-approved questions (continuous improvement without training)
   const { data: examples } = await admin
@@ -531,7 +541,7 @@ ${examples?.length ? `\nTEACHER-APPROVED EXAMPLES (match this quality/style):\n$
 ${rejected?.length ? `\nAVOID these problems the teacher rejected before:\n${rejected.map((r) => `- ${r.reason}`).join("\n")}\n` : ""}
 ${opts.homework ? `\nHOMEWORK MODE: This is an interactive homework set. Stay strictly inside this lesson's content and objectives. Do NOT copy the book's own exercises or questions word-for-word; write NEW questions in the same context with different wording, examples and situations from the source. Vary formats (multiple_choice, true_false, fill_blank, short_answer) and cover every objective.\n` : ""}
 ${opts.topic ? `TARGET TOPIC (only this part of the lesson, never invent missing material): ${opts.topic}\n` : ""}
-DO NOT REPEAT any of these existing questions, including rephrased versions:\n${JSON.stringify(previousStems.slice(-250))}
+DO NOT REPEAT any of these existing questions, including rephrased versions:\n${JSON.stringify(avoidStems)}
 Generate exactly ${requested} questions, all different from each other.\n\nSOURCE:\n${source}`,
   });
   const gen = z.object({ questions: z.array(z.unknown()), warnings: z.array(z.string()) }).parse(raw);
