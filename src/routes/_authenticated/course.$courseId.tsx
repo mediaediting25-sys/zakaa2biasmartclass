@@ -1,17 +1,17 @@
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/date-format";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { FileUp } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useSession } from "@/hooks/useSession";
+import { useRoles, useSession } from "@/hooks/useSession";
 import {
   getCourse,
   listDocuments,
@@ -71,6 +71,37 @@ const statusLabel: Record<string, string> = {
   const [language, setLanguage] = useState<"ar" | "en">("ar");
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => getCourse(courseId) });
+  // This route renders the teacher studio, so it has to know how the viewer relates to this course
+  // before rendering anything. Same rule as public.is_course_teacher(): the course's own teacher, or an admin.
+  const rolesQ = useRoles(user);
+  const enrolledQ = useQuery({
+    queryKey: ["my-enrollment", courseId, user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("enrollments")
+        .select("id")
+        .eq("course_id", courseId)
+        .eq("student_id", user!.id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+  const isCourseTeacher = !!course.data && !!user && (course.data as any).teacher_id === user.id;
+  const isAdmin = (rolesQ.data ?? []).includes("admin");
+  const viewer: "pending" | "teacher" | "student" | "none" =
+    !user || course.isLoading || rolesQ.isLoading
+      ? "pending"
+      : isCourseTeacher || isAdmin
+        ? "teacher"
+        : enrolledQ.data
+          ? "student"
+          : "none";
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (viewer === "student") navigate({ to: "/student", hash: `course-${courseId}`, replace: true });
+  }, [viewer, navigate, courseId]);
   const docs = useQuery({ queryKey: ["docs", courseId], queryFn: () => listDocuments(courseId),
     refetchInterval: (q) => (q.state.data?.some((d) => d.processing_status === "processing" || d.processing_status === "pending") ? 3000 : false),
   });
@@ -146,6 +177,31 @@ const statusLabel: Record<string, string> = {
     { id: "questions", label: tr("الأسئلة والأنشطة") },
     { id: "students", label: tr("الطلاب") },
   ];
+  if (viewer === "pending") {
+    return (
+      <AppShell title={tr("المقرر")} homeTo="/teacher">
+        <p className="p-6 text-sm text-muted-foreground">{tr("جارٍ التحميل…")}</p>
+      </AppShell>
+    );
+  }
+  if (viewer === "student") {
+    return (
+      <AppShell title={tr("المقرر")} homeTo="/student">
+        <p className="p-6 text-sm text-muted-foreground">{tr("جارٍ تحويلك إلى صفحتك في المقرر…")}</p>
+      </AppShell>
+    );
+  }
+  if (viewer === "none") {
+    return (
+      <AppShell title={tr("المقرر")} homeTo="/">
+        <section className="surface mx-auto max-w-lg rounded-2xl p-6 text-center">
+          <h1 className="mb-2 font-display text-lg font-bold">{tr("هذا المقرر غير متاح لك")}</h1>
+          <p className="mb-4 text-sm text-muted-foreground">{tr("المقرر مش موجود، أو إنك مش مسجل فيه. لو معاك رمز انضمام، اطلبه من معلمك.")}</p>
+          <Button asChild><Link to="/student">{tr("رجوع إلى مقرراتي")}</Link></Button>
+        </section>
+      </AppShell>
+    );
+  }
   return (
     <>
     <AppShell
