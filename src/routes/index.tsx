@@ -130,6 +130,11 @@ function Landing() {
                 ? "ارفع ملف المنهج والامتحانات السابقة، وذكاؤبيا سمارت كلاس يطلعلك وحدات ودروس وأهداف وأسئلة مقترحة. راجع واعتمد بنفسك، ومفيش حاجة بتوصل لطالبك قبل موافقتك."
                 : "Upload your syllabus and past exams, and Zakaa2obia Smart class drafts units, lessons, objectives and questions. Review and approve them yourself. Nothing reaches your student before you approve it."}
             </p>
+            <p className="mt-3 text-sm font-medium text-primary sm:text-base">
+              {ar
+                ? "فهرس كامل للمعلمين والسناتر — عشان ولي الأمر يختار بسهولة."
+                : "A full directory of teachers and centers, so parents can choose easily."}
+            </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <Button asChild size="lg">
                 <Link to="/auth" search={{ mode: "signup" }}>{ar ? "أنشئ حسابك مجانًا" : "Create a free account"}</Link>
