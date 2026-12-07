@@ -79,15 +79,23 @@ function Landing() {
     <div className="min-h-screen">
       <SiteHeader />
 
-      <img
-        src={heroBanner}
-        width={1672}
-        height={941}
-        fetchPriority="high"
-        decoding="async"
-        alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
-        className="block h-auto w-full"
-      />
+      <div
+        className="relative w-full"
+        style={{
+          maskImage: "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
+        }}
+      >
+        <img
+          src={heroBanner}
+          width={1672}
+          height={941}
+          fetchPriority="high"
+          decoding="async"
+          alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
+          className="block h-auto w-full"
+        />
+      </div>
 
       <section className="gradient-hero hero-section">
         <div className="mx-auto grid min-h-[620px] w-full max-w-6xl items-center gap-12 px-4 py-16 md:py-20 lg:grid-cols-[1.02fr_.98fr]">
