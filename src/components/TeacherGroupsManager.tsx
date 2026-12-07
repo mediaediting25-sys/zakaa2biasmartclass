@@ -75,7 +75,7 @@ export function TeacherGroupsManager({ userId, centers }: { userId: string; cent
   return (
     <section className="surface grid content-start gap-3 rounded-2xl p-5 lg:col-span-2">
       <h2 className="font-display text-xl font-bold">{tr("مجموعاتي ومواعيدي")}</h2>
-      <p className="text-xs text-muted-foreground">{tr("كل مجموعة ليها أيام وساعات وعدد أماكن. الأماكن الفاضية تظهر للطلاب وأولياء الأمور في صفحة «المدرسون» عشان ميبعتوش لك يسألوا. حدّث الأماكن الفاضية بنفسك لما تتغير.")}</p>
+      <p className="text-xs text-muted-foreground">{tr("كل مجموعة ليها أيام وساعات وعدد أماكن. الأماكن الفاضية تظهر للطلاب وأولياء الأمور في صفحة «المعلمون» عشان ميبعتوش لك يسألوا. حدّث الأماكن الفاضية بنفسك لما تتغير.")}</p>
 
       {!!groups.data?.length && (
         <ul className="grid gap-2">
