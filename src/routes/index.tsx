@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { BookOpenCheck, FileText, LineChart, ShieldCheck, Sparkles, UserRound, Users } from "lucide-react";
+import { BookOpenCheck, FileText, LineChart, ShieldCheck, Sparkles } from "lucide-react";
 
 import { SiteHeader } from "@/components/SiteHeader";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,8 @@ import { useI18n } from "@/lib/i18n";
 import { HomeSearchTabs } from "@/components/HomeSearchTabs";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { publicPlatformOptions } from "@/lib/platform";
-import learningCompanions from "@/assets/learning-companions.webp";
+import heroBanner from "@/assets/smartclass-hero.jpg";
+import { LearningMap } from "@/components/LearningMap";
 
 export const Route = createFileRoute("/")({
   loader: ({ context }) => Promise.all([context.queryClient.ensureQueryData(publicPlatformOptions), context.queryClient.ensureQueryData(publicSubjectsOptions)]),
@@ -76,51 +77,6 @@ function Landing() {
   const ar = locale === "ar";
   const catalog = useSuspenseQuery(publicSubjectsOptions);
 
-  const features = [
-    {
-      icon: FileText,
-      title: ar ? "ارفع ملف المنهج" : "Upload your syllabus",
-      body: ar
-        ? "ملفات PDF تُحفظ في مساحة خاصة لا يراها غيرك، وتُقرأ صفحة بصفحة."
-        : "PDFs are stored privately and read page by page.",
-    },
-    {
-      icon: Sparkles,
-      title: ar ? "مسودة منهج مقترحة" : "A suggested draft",
-      body: ar
-        ? "وحدات ودروس وأهداف وأسئلة مقترحة، مع المصدر ورقم الصفحة لكل عنصر."
-        : "Units, lessons, objectives and questions, each with its source page.",
-    },
-    {
-      icon: ShieldCheck,
-      title: ar ? "لا نشر بدون اعتمادك" : "Nothing publishes itself",
-      body: ar
-        ? "كل عنصر يبقى مسودة حتى يراجعه المعلم ويعتمده بنفسه."
-        : "Every item stays a draft until a teacher approves it.",
-    },
-    {
-      icon: BookOpenCheck,
-      title: ar ? "الطالب يرى المعتمد فقط" : "Students see approved work only",
-      body: ar
-        ? "الطالب يفتح ما سُجّل به فقط، ويحلّ الأسئلة فتُسجَّل إجاباته."
-        : "Students only open what they're enrolled in, and answers are recorded.",
-    },
-    {
-      icon: LineChart,
-      title: ar ? "إتقان محسوب لا مُختلق" : "Mastery from evidence",
-      body: ar
-        ? "نسبة الإتقان تُحسب من إجابات الطالب الحقيقية لكل هدف تعليمي."
-        : "Mastery is computed from real answers per objective.",
-    },
-    {
-      icon: Users,
-      title: ar ? "ولي الأمر يرى أبناءه" : "Parents see their children",
-      body: ar
-        ? "ولي الأمر يتابع تقدم أبنائه المرتبطين فقط، بعد موافقتهم."
-        : "Parents follow only their approved, linked children.",
-    },
-  ];
-
   const platform = useSuspenseQuery(publicPlatformOptions);
   const st = platform.data?.settings;
   const tagline = (ar ? st?.hero_tagline_ar : st?.hero_tagline_en)?.trim();
@@ -128,6 +84,16 @@ function Landing() {
   return (
     <div className="min-h-screen">
       <SiteHeader />
+
+      <img
+        src={heroBanner}
+        width={1672}
+        height={941}
+        fetchPriority="high"
+        decoding="async"
+        alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
+        className="block h-auto w-full"
+      />
 
       <section className="gradient-hero hero-section">
         <div className="mx-auto grid min-h-[620px] w-full max-w-6xl items-center gap-12 px-4 py-16 md:py-20 lg:grid-cols-[1.02fr_.98fr]">
@@ -157,6 +123,7 @@ function Landing() {
             </div>
           </div>
 
+          <div className="flex flex-col items-center gap-4">
           <div className="hero-console" aria-hidden="true">
             <div className="hero-console-head">
               <span className="hero-console-brand"><span className="hero-live-dot" /> Z.S.C / SMART CLASS</span>
@@ -192,82 +159,21 @@ function Landing() {
               <span className="hero-signal"><i /><i /><i /><i /><i /></span>
             </div>
           </div>
+          <a
+            href="#learning-map"
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById("learning-map")?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+            className="text-sm font-semibold text-primary underline-offset-4 hover:underline"
+          >
+            {ar ? "اعرف أكتر عن البرنامج وإزاي تستخدمه" : "Learn more about the app and how to use it"}
+          </a>
+          </div>
         </div>
       </section>
 
-      <section className="mx-auto w-full max-w-6xl px-4 py-16">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {features.map((f) => (
-            <article key={f.title} className="surface p-6">
-              <span className="grid size-10 place-items-center rounded-xl bg-secondary text-secondary-foreground">
-                <f.icon className="size-5" />
-              </span>
-              <h2 className="mt-4 font-display text-lg font-bold">{f.title}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{f.body}</p>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="mx-auto w-full max-w-6xl px-4 py-12">
-        <img src={learningCompanions} width={1152} height={576} loading="lazy" decoding="async" alt={ar ? "روبوت ذكاؤبيا ورفيقه النبات يقرآن كتابًا تعليميًا في رحلة التعلم التفاعلي" : "Zakaa2obia robot and plant companion reading a book on an interactive learning journey"} className="mb-8 aspect-[2/1] w-full rounded-lg object-cover" />
-        <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "تنظيم المنهج ومتابعة مستوى الطلاب في مكان واحد" : "Curriculum planning and student progress in one place"}</h2>
-        <div className="mt-6 grid gap-4 md:grid-cols-3">
-          {[
-            { t: ar ? "للمعلم" : "For teachers", items: ar
-              ? ["إنشاء مقررات ورفع ملفات المنهج والامتحانات (حتى 500 ميغابايت)", "مسودة ذكية للوحدات والدروس والأهداف والأسئلة مع رقم الصفحة", "مراجعة واعتماد كل عنصر قبل النشر", "تقارير لكل طالب: الإجابات والدرجة والتعليق", "السماح بإعادة الحل لطالب محدد", "ملف في دليل المدرسين لاستقبال طلبات الانضمام"]
-              : ["Create courses and upload syllabus/exam PDFs (up to 500MB)", "AI draft of units, lessons, objectives and questions with page sources", "Review and approve everything before publishing", "Per-student reports: answers, score, comments", "Grant a retake to a specific student", "Directory profile to receive join requests"] },
-            { t: ar ? "للطالب" : "For students", items: ar
-              ? ["يرى مواد مدرسيه فقط", "حل الأنشطة المنشورة وتسجيل الإجابات", "نسبة إتقان لكل هدف من إجاباته الحقيقية", "تعليقات المعلم والإشعارات", "البحث عن مدرس حسب المادة وطلب الانضمام"]
-              : ["Sees only their own teachers' courses", "Solve published activities", "Mastery per objective from real answers", "Teacher comments and notifications", "Find a teacher by subject and request to join"] },
-            { t: ar ? "لولي الأمر" : "For parents", items: ar
-              ? ["ربط حساب الابن برمز من الابن نفسه", "متابعة التقدم والدرجات وتعليقات المعلم", "اختيار مدرسين لابنه وتقديم طلب انضمام", "إضافة التطبيق للشاشة الرئيسية حسب دعم المتصفح"]
-              : ["Link a child with the child's own code", "Follow progress, scores and comments", "Choose teachers for a child and send a request", "Add the app to the home screen where supported"] },
-          ].map((col) => (
-            <article key={col.t} className="surface rounded-2xl p-6">
-              <h3 className="font-display text-lg font-bold text-primary">{col.t}</h3>
-              <ul className="mt-3 list-disc space-y-1.5 ps-5 text-sm text-muted-foreground">
-                {col.items.map((i) => <li key={i}>{i}</li>)}
-              </ul>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="mx-auto w-full max-w-6xl px-4 py-12">
-        <h2 className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "كيف يضيف المعلم طلابه؟" : "How teachers add students"}</h2>
-        <div className="mt-6 grid gap-4 md:grid-cols-2">
-          <article className="surface rounded-2xl p-6">
-            <h3 className="font-display text-lg font-bold">{ar ? "الطريقة الأولى: رمز المقرر" : "Option 1: Course code"}</h3>
-            <ol className="mt-3 list-decimal space-y-1.5 ps-5 text-sm text-muted-foreground">
-              {(ar
-                 ? ["ينشئ المعلم المقرر وينشره من لوحته.", "يظهر للمقرر رمز من 6 أحرف، يرسله المعلم لطلابه (واتساب أو في الفصل).", "يكتب الطالب الرمز في لوحته ويضغط «انضمام».", "يُضاف الطالب ويظهر في جدول «طلاب المواد» عند المعلم. راجع صفحة الباقات لمعرفة عدد الطلاب في كل باقة."]
-                 : ["The teacher creates and publishes a course.", "The course gets a 6-letter code the teacher shares.", "The student enters the code and taps “Join”.", "The student appears in the teacher's student table. See Pricing for the student allowance in each plan."]
-              ).map((s) => <li key={s}>{s}</li>)}
-            </ol>
-          </article>
-          <article className="surface rounded-2xl p-6">
-            <h3 className="font-display text-lg font-bold">{ar ? "الطريقة الثانية: طلب انضمام عبر المنصة" : "Option 2: Join request"}</h3>
-            <ol className="mt-3 list-decimal space-y-1.5 ps-5 text-sm text-muted-foreground">
-              {(ar
-                ? ["يختار الطالب أو ولي الأمر المادة من صفحة «المدرسون».", "يختار المدرس ويرسل طلب انضمام مع رسالة اختيارية.", "يصل الطلب للمدرس كإشعار في لوحته.", "يقبل المدرس ويحدد المقرر (المجموعة)، فيُضاف الطالب ويصله إشعار بالقبول."]
-                : ["The student or parent picks a subject on the Teachers page.", "They choose a teacher and send a request.", "The teacher is notified in their dashboard.", "The teacher accepts and picks a course; the student is added and notified."]
-              ).map((s) => <li key={s}>{s}</li>)}
-            </ol>
-          </article>
-        </div>
-        <div className="surface mt-4 flex items-start gap-3 rounded-2xl p-5 text-sm">
-          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-primary" />
-          <p className="text-muted-foreground">
-            {ar
-              ? "خصوصية المواد: الطالب يرى فقط المقررات التي أضافه إليها مدرسه، ولا يمكنه رؤية مواد أي مدرس آخر. والمدرس يرى طلابه هو فقط."
-              : "Privacy: a student only sees courses their own teacher added them to, never another teacher's material. Teachers only see their own students."}
-          </p>
-        </div>
-      </section>
-
-      <HomeSearchTabs ar={ar} />
-      <FaqSection />
+      <LearningMap />
 
       <section className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-5 px-4 py-10">
         <h2 className="font-display text-2xl font-bold">{ar ? "ابدأ بمنهجك، أو اختر مدرس المادة" : "Start with your syllabus, or find a subject teacher"}</h2>
@@ -276,6 +182,9 @@ function Landing() {
           <Button asChild size="lg" variant="outline"><Link to="/teachers">{ar ? "اختر مدرسك" : "Find your teacher"}</Link></Button>
         </div>
       </section>
+
+      <HomeSearchTabs ar={ar} />
+      <FaqSection />
 
       <footer className="border-t border-border py-8 text-center text-sm text-muted-foreground">
         {ar ? "ذكاؤبيا سمارت كلاس — تعليم مبني على الأدلة" : "Zakaa2obia Smart class — evidence-based teaching"}
