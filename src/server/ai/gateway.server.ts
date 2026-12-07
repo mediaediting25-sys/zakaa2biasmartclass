@@ -226,6 +226,37 @@ function parseLoose(text: string): unknown {
   return undefined;
 }
 
+/** Salvages the complete objects from a JSON array that was cut off mid-way, for example by an output limit. */
+function repairTruncatedArray(text: string): unknown[] | undefined {
+  const start = text.indexOf("[");
+  if (start < 0) return undefined;
+  const body = text.slice(start + 1);
+  const items: unknown[] = [];
+  let depth = 0;
+  let from = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i]!;
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === "{") { if (depth === 0) from = i; depth++; continue; }
+    if (ch === "}") {
+      depth--;
+      if (depth === 0 && from >= 0) {
+        try { items.push(JSON.parse(body.slice(from, i + 1))); } catch { /* skip a broken object */ }
+        from = -1;
+      }
+    }
+  }
+  return items.length ? items : undefined;
+}
+
 /** Workers AI sometimes returns a nested JSON value as a string, so array fields arrive stringified. */
 function normalizeArrays<T>(value: unknown, schema: Record<string, unknown>): T {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value as T;
@@ -239,7 +270,12 @@ function normalizeArrays<T>(value: unknown, schema: Record<string, unknown>): T 
       // A double-encoded value parses into another string, so unwrap it once more.
       if (typeof parsed === "string") parsed = parseLoose(parsed);
       if (Array.isArray(parsed)) { out[key] = parsed; continue; }
-      throw new AiError(`أرجع المزوّد الحقل ${key} كنص بدل قائمة`, 502);
+      // A single requested item sometimes comes back as one object instead of a one-item array.
+      if (parsed && typeof parsed === "object") { out[key] = [parsed]; continue; }
+      // An answer cut off by the model's output limit still carries usable complete items.
+      const salvaged = repairTruncatedArray(current);
+      if (salvaged) { out[key] = salvaged; continue; }
+      throw new AiError(`أرجع المزوّد الحقل ${key} كنص بدل قائمة (${current.length} حرف) — البداية: ${current.slice(0, 70)} — النهاية: ${current.slice(-70)}`, 502);
     }
     if (current === undefined || current === null) out[key] = [];
   }
