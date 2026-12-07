@@ -118,11 +118,25 @@ async function request<T>(model: string, action: string, body: unknown): Promise
         catch { throw new AiError("وصل رد غير صالح أو غير مكتمل من Gemini. لم تتم إعادة الطلب تلقائيًا", 502); }
       }
       mayRetry = RETRYABLE.has(status);
-      if ((status === 401 || status === 403) && keyIndex + 1 < keys.length) {
+      // Google answers an unusable key with 400 API_KEY_INVALID, not 401, so the reason decides whether the
+      // key should be skipped. Otherwise one bad backup key would fail every request that rotates onto it.
+      let keyRejected = status === 401 || status === 403;
+      if (status === 400) {
+        try {
+          const error = (await res.clone().json() as { error?: { message?: string; details?: { reason?: string }[] } }).error;
+          const reasons = (error?.details ?? []).map(d => String(d?.reason ?? ""));
+          keyRejected = reasons.includes("API_KEY_INVALID") || /api key not valid/i.test(String(error?.message ?? ""));
+        } catch { /* the body is not JSON, so this is a real request-shape error */ }
+        try { await res.body?.cancel(); } catch { /* response cleanup only */ }
+      }
+      if (keyRejected && keyIndex + 1 < keys.length) {
         try { await res.body?.cancel(); } catch { /* response cleanup only */ }
         keyIndex++;
         console.warn("Gemini key rejected, switching to the next key", { model, action, status });
         continue;
+      }
+      if (keyRejected) {
+        throw new AiError("مفتاح Gemini غير صالح. راجع إعدادات الخادم", 401);
       }
       if (status === 429) {
         const quota = await quotaInfo(res);
