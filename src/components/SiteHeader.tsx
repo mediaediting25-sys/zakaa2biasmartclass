@@ -23,6 +23,7 @@ export function SiteHeader() {
   const { data: profile } = useProfile(user);
   const roleLabel: Record<string, string> = { teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر"), admin: tr("مدير") };
   const teachersLabel = locale === "ar" ? "المعلمون المتاحون" : "Available teachers";
+  const teachersNavLabel = locale === "ar" ? "المعلمون" : "Teachers";
   const navigate = useNavigate();
   const pathname = useLocation({ select: (l) => l.pathname });
   const queryClient = useQueryClient();
@@ -82,11 +83,11 @@ export function SiteHeader() {
           )}
         </div>
       </div>
-      <nav aria-label={locale === "ar" ? "روابط الموقع" : "Site links"} className="mx-auto mt-2 flex w-full max-w-6xl gap-2 overflow-x-auto px-3 pb-1 sm:hidden">
-        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link></Button>
-        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/teachers">{teachersLabel}</Link></Button>
-        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/pricing">{tr("الباقات والأسعار")}</Link></Button>
-        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap"><Link to="/news">{tr("الأخبار")}</Link></Button>
+      <nav aria-label={locale === "ar" ? "روابط الموقع" : "Site links"} className="mx-auto mt-2 flex w-full max-w-6xl flex-wrap items-center justify-center gap-1.5 px-3 pb-1 sm:hidden">
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/teachers">{teachersNavLabel}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/pricing">{tr("الباقات والأسعار")}</Link></Button>
+        <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/news">{tr("الأخبار")}</Link></Button>
       </nav>
       {announcement && <p className="border-t border-border bg-secondary px-4 py-2 text-center text-sm text-secondary-foreground break-words">{announcement}</p>}
     </header>
