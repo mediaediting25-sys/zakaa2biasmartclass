@@ -228,9 +228,17 @@ async function courseGroupIds(sb: any, courseId: string): Promise<string[]> {
 
 /** Record one item, and the lesson and unit above it, as published to the chosen groups. */
 async function publishToGroups(sb: any, courseId: string, itemType: "unit" | "lesson" | "activity" | "presentation", itemId: string, groupIds: string[]) {
-  if (!groupIds.length) return;
+  // Publishing without a group is never silent: the teacher must pick the groups that see this item.
+  if (!groupIds.length) throw new Error("choose at least one group");
   const { error } = await sb.rpc("publish_item_to_groups", { _course_id: courseId, _item_type: itemType, _item_id: itemId, _group_ids: groupIds });
   if (error) throw new Error(error.message);
+}
+
+/** Publishing is blocked until the course has a group with at least one student in it. */
+async function assertPublishableGroup(sb: any, courseId: string) {
+  const { data, error } = await sb.rpc("course_has_publishable_group", { _course_id: courseId });
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر");
 }
 
 /** Take one item back from every group of the course. */
@@ -248,6 +256,7 @@ export const publishCourse = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const sb = context.supabase;
     await assertTeacher(sb, data.courseId);
+    await assertPublishableGroup(sb, data.courseId);
     const [qs, acts, lessons] = await Promise.all([
       sb.from("questions").select("id, stem, kind, activity_id, options, correct_answer, source_page, source_quote, status, verification").eq("course_id", data.courseId).neq("status", "rejected"),
       sb.from("activities").select("id, lesson_id, status, published_at").eq("course_id", data.courseId),
@@ -322,6 +331,7 @@ export const publishAssessment = createServerFn({ method: "POST" })
       await clearGroupPublishing(sb, activity.course_id, "activity", data.activityId);
       return { published: 0 };
     }
+    await assertPublishableGroup(sb, activity.course_id);
     const { data: questions, error: qError } = await sb.from("questions").select("*").eq("activity_id", data.activityId).neq("status", "rejected");
     if (qError) throw qError;
     if (!questions || !batchReadyForPublication(questions, q => questionIssues(q).length > 0)) throw new Error("اعتمد جميع الأسئلة المكتملة والموثقة قبل نشر الدفعة");
