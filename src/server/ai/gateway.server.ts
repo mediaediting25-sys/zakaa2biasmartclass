@@ -410,9 +410,9 @@ export const cloudflareProvider: AiProvider = {
       }
       return { res, raw: await res.text() };
     };
-    let { res, raw } = await call(true);
-    // A model without JSON mode rejects the parameter. One retry without it still returns JSON through the prompt.
-    if (res.status === 400) ({ res, raw } = await call(false));
+    // Workers AI's json_object mode returns malformed fragments for long Arabic answers on this model, so the
+    // request is always sent in text mode and the JSON is read out of the reply instead.
+    let { res, raw } = await call(false);
     if (!res.ok) {
       const status = res.status === 429 ? 429 : res.status;
       throw new AiError(
