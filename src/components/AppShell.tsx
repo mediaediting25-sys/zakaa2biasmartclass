@@ -1,8 +1,9 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { GraduationCap, Home, Languages, LogOut, Repeat, ShieldCheck, Users } from "lucide-react";
+import { Home, Languages, LogOut, Repeat, ShieldCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 
+import roboLogo from "@/assets/robo-logo.png";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
@@ -52,9 +53,7 @@ export function AppShell({
       <header className="app-header border-b border-border bg-sidebar text-sidebar-foreground">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-4">
           <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 font-display text-lg font-bold">
-            <span className="grid size-9 place-items-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground">
-              <GraduationCap className="size-5" />
-            </span>
+            <img src={roboLogo} alt="" aria-hidden="true" width={36} height={36} className="size-9 rounded-xl object-cover" />
             <span className="hidden truncate sm:inline">{t("app.name")}</span>
           </Link>
           <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
@@ -76,9 +75,9 @@ export function AppShell({
             )}
             {(role === "student" || role === "parent" || homeTo === "/parent" || homeTo === "/student") && (
               <Button asChild variant="ghost" size="sm" className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
-                <Link to="/teachers" aria-label={locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}>
+                <Link to="/teachers" aria-label={locale === "ar" ? "المعلمون المتاحون" : "Available teachers"}>
                   <Users className="size-4" />
-                  <span className="hidden sm:inline">{locale === "ar" ? "المدرسون المتاحون" : "Available teachers"}</span>
+                  <span className="hidden sm:inline">{locale === "ar" ? "المعلمون المتاحون" : "Available teachers"}</span>
                 </Link>
               </Button>
             )}
