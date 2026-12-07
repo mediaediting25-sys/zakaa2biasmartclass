@@ -89,7 +89,7 @@ export function SiteHeader() {
         <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/pricing">{tr("الباقات والأسعار")}</Link></Button>
         <Button asChild variant="outline" size="sm" className="shrink-0 whitespace-nowrap px-2 text-xs"><Link to="/news">{tr("الأخبار")}</Link></Button>
       </nav>
-      {announcement && <p className="border-t border-border bg-secondary px-4 py-2 text-center text-sm text-secondary-foreground break-words">{announcement}</p>}
+      {announcement && <p className="border-t border-border bg-secondary px-4 py-2.5 text-center text-base font-medium text-secondary-foreground break-words sm:text-lg">{announcement}</p>}
     </header>
   );
 }
