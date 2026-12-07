@@ -1,20 +1,23 @@
 import { useState } from "react";
-import { BookOpen, ChevronDown, GraduationCap, Users } from "lucide-react";
+import { BookOpen, GraduationCap, Users } from "lucide-react";
 
 import { useI18n } from "@/lib/i18n";
+import roboWave from "@/assets/robo-wave.png";
 
-type Tab = {
+type Role = {
   id: string;
   icon: typeof GraduationCap;
   title: string;
+  meta: string;
   items: string[];
 };
 
-const AR: Tab[] = [
+const AR: Role[] = [
   {
     id: "teacher",
     icon: GraduationCap,
     title: "المعلم",
+    meta: "5 خطوات",
     items: [
       "أنشئ حسابك مجانًا واعمل مقرر لمادتك.",
       "ارفع ملف المنهج (PDF)، والذكاء الاصطناعي يطلع وحدات ودروس وأسئلة مع رقم الصفحة.",
@@ -27,9 +30,10 @@ const AR: Tab[] = [
     id: "student",
     icon: BookOpen,
     title: "الطالب",
+    meta: "4 خطوات",
     items: [
-      "سجّل دخولك واكتب رمز المقرر اللي أخده من مدرسك، أو ابعت طلب انضمام من صفحة المدرسون.",
-      "افتح الدروس والعروض اللي مدرسك نشرها لمجموعتك.",
+      "سجّل دخولك واكتب رمز المقرر اللي أخده من معلمك، أو ابعت طلب انضمام من صفحة المعلمون.",
+      "افتح الدروس والعروض اللي معلمك نشرها لمجموعتك.",
       "حل التمارين وإجاباتك تتسجل.",
       "شوف نسبة إتقانك لكل هدف وتعليقات المعلم.",
     ],
@@ -38,20 +42,22 @@ const AR: Tab[] = [
     id: "parent",
     icon: Users,
     title: "ولي الأمر",
+    meta: "4 خطوات",
     items: [
       "أنشئ حساب ولي أمر واربط حساب ابنك برمز من ابنك نفسه.",
       "تابع تقدمه ودرجاته وتعليقات المعلم.",
-      "اختار مدرسين لابنك وابعت طلب انضمام.",
+      "اختار معلمين لابنك وابعت طلب انضمام.",
       "مش بتشوف غير ابنك المرتبط بحسابك.",
     ],
   },
 ];
 
-const EN: Tab[] = [
+const EN: Role[] = [
   {
     id: "teacher",
     icon: GraduationCap,
     title: "Teacher",
+    meta: "5 steps",
     items: [
       "Create your free account and set up a course for your subject.",
       "Upload the syllabus PDF and the AI drafts units, lessons and questions with page numbers.",
@@ -64,6 +70,7 @@ const EN: Tab[] = [
     id: "student",
     icon: BookOpen,
     title: "Student",
+    meta: "4 steps",
     items: [
       "Sign in and enter the course code from your teacher, or send a join request from the Teachers page.",
       "Open the lessons and presentations your teacher published for your group.",
@@ -75,6 +82,7 @@ const EN: Tab[] = [
     id: "parent",
     icon: Users,
     title: "Parent",
+    meta: "4 steps",
     items: [
       "Create a parent account and link your child's account with a code from your child.",
       "Follow their progress, scores and teacher comments.",
@@ -87,68 +95,84 @@ const EN: Tab[] = [
 export function LearningMap() {
   const { locale } = useI18n();
   const ar = locale === "ar";
-  const tabs = ar ? AR : EN;
+  const roles = ar ? AR : EN;
   const [open, setOpen] = useState<string>("teacher");
 
   return (
-    <section
-      id="learning-map"
-      dir={ar ? "rtl" : "ltr"}
-      className="mx-auto w-full max-w-4xl scroll-mt-24 px-4 py-12"
-      aria-labelledby="learning-map-title"
-    >
-      <div className="overflow-hidden rounded-2xl border border-cyan-400/40 bg-[#0a1428] text-slate-100 shadow-lg">
-        <div className="flex items-center justify-between border-b border-cyan-400/20 bg-[#0d1b36] px-5 py-2 text-[11px] font-semibold tracking-widest text-cyan-300/80" dir="ltr">
-          <span>Z.S.C / LEARNING MAP</span>
-          <span>{tabs.length.toString().padStart(2, "0")}</span>
+    <div id="learning-map" className="hero-console scroll-mt-24" dir={ar ? "rtl" : "ltr"}>
+      <div className="hero-console-head">
+        <span className="hero-console-brand">
+          <span className="hero-live-dot" /> Z.S.C / SMART CLASS
+        </span>
+        <span className="hero-console-status">{ar ? "نظام تعلم ذكي" : "SMART LEARNING"}</span>
+      </div>
+
+      <div className="hero-console-core">
+        <div className="hero-orbit">
+          <span className="hero-orbit-ring" aria-hidden="true" />
+          <span className="hero-orbit-dot" aria-hidden="true" />
+          <img src={roboWave} alt={ar ? "روبوت ذكاؤبيا" : "Zakaa2obia robot"} width={80} height={80} className="size-16 rounded-full object-contain sm:size-20" />
         </div>
-        <div className="px-5 pt-6 pb-2 sm:px-8">
-          <h2 id="learning-map-title" className="font-display text-3xl font-extrabold sm:text-4xl">
-            {ar ? "خريطة التعلم" : "Learning map"}
-          </h2>
-        </div>
-        <div className="divide-y divide-cyan-400/15 px-2 pb-3 sm:px-4">
-          {tabs.map((tab, index) => {
-            const isOpen = open === tab.id;
-            const Icon = tab.icon;
-            const panelId = `learning-map-panel-${tab.id}`;
-            const buttonId = `learning-map-tab-${tab.id}`;
-            return (
-              <div key={tab.id}>
-                <h3>
-                  <button
-                    type="button"
-                    id={buttonId}
-                    aria-expanded={isOpen}
-                    aria-controls={panelId}
-                    onClick={() => setOpen(tab.id)}
-                    className="flex w-full items-center gap-4 rounded-xl px-3 py-4 text-start transition-colors hover:bg-cyan-400/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-300"
-                  >
-                    <span className="grid size-11 shrink-0 place-items-center rounded-xl border border-cyan-400/40 bg-cyan-400/10 text-cyan-300">
-                      <Icon className="size-5" aria-hidden="true" />
-                    </span>
-                    <span className="font-display text-sm font-bold text-cyan-300/80" dir="ltr">
-                      {String(index + 1).padStart(2, "0")}
-                    </span>
-                    <span className="flex-1 font-display text-xl font-bold">{tab.title}</span>
-                    <ChevronDown
-                      className={`size-5 shrink-0 text-cyan-300 transition-transform ${isOpen ? "rotate-180" : ""}`}
-                      aria-hidden="true"
-                    />
-                  </button>
-                </h3>
-                <div id={panelId} role="region" aria-labelledby={buttonId} hidden={!isOpen}>
-                  <ul className="list-disc space-y-2 px-3 pt-1 pb-5 ps-12 text-sm leading-relaxed text-slate-300 sm:text-base">
-                    {tab.items.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            );
-          })}
+        <div>
+          <p className="hero-console-kicker">{ar ? "من الملف إلى الفهم" : "FROM FILE TO MASTERY"}</p>
+          <h2>{ar ? "رحلة تعلم متصلة" : "One connected learning journey"}</h2>
+          <p>{ar ? "محتوى موثّق، مراجعة بشرية، وتفاعل يناسب كل طالب." : "Sourced content, teacher review, and interaction for every learner."}</p>
         </div>
       </div>
-    </section>
+
+      <div className="hero-flow">
+        {roles.map((role, index) => {
+          const isOpen = open === role.id;
+          const Icon = role.icon;
+          const panelId = `learning-map-panel-${role.id}`;
+          const buttonId = `learning-map-tab-${role.id}`;
+          return (
+            <div key={role.id}>
+              <button
+                type="button"
+                id={buttonId}
+                aria-expanded={isOpen}
+                aria-controls={panelId}
+                onClick={() => setOpen(isOpen ? "" : role.id)}
+                className="hero-flow-step w-full cursor-pointer text-start focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
+              >
+                <span className="hero-step-icon">
+                  <Icon className="size-5" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <strong>{role.title}</strong>
+                  <small>{role.meta}</small>
+                </span>
+                <span className="hero-step-number">0{index + 1}</span>
+              </button>
+              <div
+                id={panelId}
+                role="region"
+                aria-labelledby={buttonId}
+                hidden={!isOpen}
+                className="mt-2 rounded-[var(--radius)] border border-border/60 bg-secondary/40 px-3 py-3"
+              >
+                <ul className="list-disc space-y-1.5 ps-8 text-[0.8rem] leading-relaxed text-muted-foreground">
+                  {role.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="hero-console-foot">
+        <span>{ar ? "منهجك • طلابك • لوحة واحدة" : "YOUR CURRICULUM • YOUR STUDENTS • ONE SPACE"}</span>
+        <span className="hero-signal">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+      </div>
+    </div>
   );
 }
