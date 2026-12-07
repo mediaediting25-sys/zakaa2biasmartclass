@@ -18,10 +18,33 @@ STRICT GROUNDING RULES (non-negotiable):
 - Output must match the JSON schema exactly.`;
 
 /* ---------- Text extraction ---------- */
+const INVISIBLE = /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g;
+
+/**
+ * Repairs the letter forms PDF text layers often carry: presentation forms and lam-alef ligatures
+ * (NFKC), tatweel and invisible direction marks. This is what makes Arabic read correctly and lets
+ * a quote match the page it came from.
+ */
+export function cleanArabic(value: string) {
+  return value.normalize("NFKC").replace(INVISIBLE, "").replace(/\u0640/g, "").replace(/\r\n?/g, "\n");
+}
+
+/** A text layer full of replacement or private-use glyphs is unusable and should be OCR'd instead. */
+export function looksGarbled(value: string) {
+  const solid = value.replace(/\s/g, "");
+  if (solid.length < 20) return false;
+  const bad = (solid.match(/[\uFFFD\uE000-\uF8FF]/g) ?? []).length;
+  return bad / solid.length > 0.05;
+}
+
 export async function extractPdfPages(bytes: Uint8Array) {
   const pdf = await getDocumentProxy(bytes);
   const { text } = await extractText(pdf, { mergePages: false });
-  const pages = (text as string[]).map((t, i) => ({ page: i + 1, text: t ?? "" }));
+  const pages = (text as string[]).map((t, i) => {
+    const cleaned = cleanArabic(t ?? "");
+    // Garbled text is worse than no text: clear it so the page image is read by OCR instead.
+    return { page: i + 1, text: looksGarbled(cleaned) ? "" : cleaned };
+  });
   const textChars = pages.reduce((n, p) => n + p.text.replace(/\s/g, "").length, 0);
   return { pages, scanned: textChars < 40 * Math.max(1, pages.length * 0.2) };
 }
@@ -32,7 +55,7 @@ export async function indexDocument(admin: Admin, doc: { id: string; course_id: 
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { pages } = await extractPdfPages(bytes.slice());
   const { ocrScannedPages } = await import("./ocr.server");
-  await ocrScannedPages(bytes, pages);
+  const { warnings } = await ocrScannedPages(bytes, pages);
   const readable = pages.reduce((n, p) => n + p.text.replace(/\s/g, "").length, 0);
   if (readable < 40)
     throw new Error("تعذّر استخراج نص من الملف حتى بعد قراءة الصور — No readable text found, even after OCR.");
@@ -62,7 +85,7 @@ export async function indexDocument(admin: Admin, doc: { id: string; course_id: 
     if (insErr) throw insErr;
   }
   await admin.from("documents").update({ page_count: pages.length }).eq("id", doc.id);
-  return pages;
+  return { pages, warnings };
 }
 
 /* ---------- Curriculum extraction ---------- */
@@ -148,6 +171,39 @@ const CurriculumZ = z.object({
   ),
 });
 
+/**
+ * Removes the drafts a previous analysis of this document left behind. Approved or published
+ * content is never touched, and a lesson that already carries activities or questions is kept.
+ */
+async function clearPreviousDrafts(admin: Admin, doc: { id: string }) {
+  const warnings: string[] = [];
+  const { data: draftLessons } = await admin.from("lessons").select("id").eq("source_document_id", doc.id).eq("status", "draft");
+  const lessonIds = (draftLessons ?? []).map((l) => l.id);
+  const inUse = new Set<string>();
+  if (lessonIds.length) {
+    const [acts, qs] = await Promise.all([
+      admin.from("activities").select("lesson_id").in("lesson_id", lessonIds),
+      admin.from("questions").select("lesson_id").in("lesson_id", lessonIds),
+    ]);
+    for (const row of [...(acts.data ?? []), ...(qs.data ?? [])] as { lesson_id: string | null }[]) {
+      if (row.lesson_id) inUse.add(row.lesson_id);
+    }
+  }
+  const free = lessonIds.filter((id) => !inUse.has(id));
+  if (free.length) {
+    const obj = await admin.from("objectives").delete().in("lesson_id", free);
+    if (obj.error) warnings.push("مسودة أهداف قديمة لم تُحذف — Old draft objectives kept.");
+    const les = await admin.from("lessons").delete().in("id", free);
+    if (les.error) warnings.push("مسودة دروس قديمة لم تُحذف — Old draft lessons kept.");
+  }
+  const { data: draftUnits } = await admin.from("units").select("id").eq("source_document_id", doc.id).eq("status", "draft");
+  for (const unit of draftUnits ?? []) {
+    const { error } = await admin.from("units").delete().eq("id", unit.id);
+    if (error) warnings.push("وحدة مسودة قديمة لم تُحذف — Old draft unit kept.");
+  }
+  return warnings;
+}
+
 export async function extractCurriculum(
   admin: Admin,
   doc: { id: string; course_id: string },
@@ -170,6 +226,8 @@ export async function extractCurriculum(
   });
   const parsed = CurriculumZ.parse(raw);
   warnings.push(...parsed.warnings);
+  // Re-analysing the same file must replace the drafts it produced last time, not add a second copy.
+  warnings.push(...(await clearPreviousDrafts(admin, doc)));
 
   let uPos = 0;
   let lPos = 0;
@@ -179,8 +237,8 @@ export async function extractCurriculum(
       .from("units")
       .insert({
         course_id: doc.course_id,
-        title: u.title,
-        description: u.description,
+        title: cleanArabic(u.title),
+        description: u.description === null ? null : cleanArabic(u.description),
         position: uPos++,
         confidence: u.confidence,
         source_document_id: doc.id,
@@ -191,7 +249,8 @@ export async function extractCurriculum(
       .single();
     if (error) throw error;
     for (const l of u.lessons) {
-      const loc = locateQuote(l.source_quote, pageMap, l.source_page);
+      const quote = cleanArabic(l.source_quote ?? "");
+      const loc = locateQuote(quote, pageMap, l.source_page);
       const conf = Math.min(l.confidence, loc.score >= 0.85 ? 1 : loc.score * 0.6);
       if (loc.score < 0.5) warnings.push(`درس «${l.title}»: لم يُعثر على الاقتباس في الكتاب — يحتاج مراجعة.`);
       const { data: lesson, error: le } = await admin
@@ -199,13 +258,13 @@ export async function extractCurriculum(
         .insert({
           course_id: doc.course_id,
           unit_id: unit.id,
-          title: l.title,
-          summary: l.summary,
+          title: cleanArabic(l.title),
+          summary: cleanArabic(l.summary ?? ""),
           position: lPos++,
           confidence: Number(conf.toFixed(2)),
           source_document_id: doc.id,
           source_page: loc.page || l.source_page,
-          source_quote: l.source_quote,
+          source_quote: quote,
           status: "draft",
         })
         .select("id")
@@ -222,11 +281,11 @@ export async function extractCurriculum(
           objs.map(({ o, loc: x }) => ({
             course_id: doc.course_id,
             lesson_id: lesson.id,
-            description: o.description,
-            skill: o.skill,
+            description: cleanArabic(o.description),
+            skill: o.skill === null ? null : cleanArabic(o.skill),
             source_document_id: doc.id,
             source_page: x.page || o.source_page,
-            source_quote: o.source_quote,
+            source_quote: cleanArabic(o.source_quote ?? ""),
             confidence: Number(x.score.toFixed(2)),
             status: "draft" as const,
           })),
