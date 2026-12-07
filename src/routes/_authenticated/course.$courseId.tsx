@@ -123,6 +123,8 @@ const statusLabel: Record<string, string> = {
 
   const groupsQ = useCourseGroups(courseId);
   const groups = groupsQ.data?.groups ?? [];
+  // Publishing needs a group that already holds a student; a course with none cannot publish at all.
+  const canPublish = groups.some(g => g.students > 0);
   const [picking, setPicking] = useState(false);
   const publishAll = useMutation({
     mutationFn: (groupIds?: string[]) => publish({ data: { courseId, ...(groupIds ? { groupIds } : {}) } }),
@@ -158,9 +160,14 @@ const statusLabel: Record<string, string> = {
               {tr("رمز الانضمام للطلاب:")} <b className="font-mono tracking-widest">{(course.data as any).join_code}</b>
             </span>
           )}
-          <Button onClick={() => { if (groups.length) setPicking(true); else publishAll.mutate(undefined); }} disabled={publishAll.isPending || !c}>
+          <Button onClick={() => setPicking(true)} disabled={publishAll.isPending || !c || !canPublish} title={!canPublish ? tr("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر") : undefined}>
             {tr("نشر المعتمد")}
           </Button>
+          {!canPublish && (
+            <button type="button" onClick={() => { setTab("students"); setStudentView("groups"); }} className="text-sm font-bold text-amber-600 underline">
+              {tr("أنشئ مجموعة فيها طالب أولًا")}
+            </button>
+          )}
         </div>
       }
     >
