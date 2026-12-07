@@ -12,6 +12,27 @@ async function assertTeacher(supabase: any, courseId: string) {
   await requireTeacherAccess(supabase);
 }
 
+/** Turns a pipeline or gateway failure into one plain sentence a teacher can act on. */
+function plainError(raw: string): string {
+  const m = raw.toLowerCase();
+  if (m.includes("file download failed") || m.includes("تعذّر تحميل الملف"))
+    return "الملف المرفوع مش موجود في التخزين، فمفيش حاجة نقراها. امسح السطر ده وارفع الملف تاني.";
+  if (m.includes("صفحة") && (m.includes("كبيرة") || m.includes("لم تُقرأ"))) return raw;
+  if (m.includes("no readable text") || m.includes("تعذّر استخراج نص"))
+    return "الملف ده صور بدون نص مقروء. ارفع نسخة PDF فيها نص (تصدير من Word أو Google Docs) بدل صورة ممسوحة.";
+  if (m.includes("429") || m.includes("rate limit") || m.includes("busy") || m.includes("503"))
+    return "خدمة التحليل مشغولة دلوقتي. استنى دقيقة واضغط «إعادة» — الملف محفوظ ومش هتحتاج ترفعه تاني.";
+  if (m.includes("timeout") || m.includes("timed out") || m.includes("aborted") || m.includes("budget"))
+    return "التحليل أخد وقت أطول من المسموح، غالبًا لأن الكتاب كبير. اضغط «إعادة» على نفس الملف؛ ولو اتكرر، ارفع الكتاب في جزأين.";
+  if (m.includes("json") || m.includes("schema") || m.includes("parse") || m.includes("غير مكتمل") || m.includes("غير صالح"))
+    return "الذكاء الاصطناعي رجّع نتيجة ناقصة فمش هنعتمدها. اضغط «إعادة»؛ ولو اتكرر، قسّم الكتاب لأجزاء أصغر.";
+  if (m.includes("jwt") || m.includes("غير مصرح") || m.includes("not the course teacher") || m.includes("session"))
+    return "الجلسة انتهت أو حسابك مش مدرس المقرر ده. سجّل خروج ودخول تاني وجرّب.";
+  if (m.includes("fetch failed") || m.includes("network") || m.includes("502") || m.includes("504"))
+    return "الاتصال بخدمة التحليل اتقطع. اضغط «إعادة» — الملف محفوظ.";
+  return raw;
+}
+
 /** Index a PDF and extract a grounded curriculum draft (never auto-published). */
 export const processDocument = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
@@ -19,11 +40,14 @@ export const processDocument = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     const { data: doc, error } = await context.supabase
       .from("documents")
-      .select("id, course_id, storage_path, category")
+      .select("id, course_id, storage_path, category, processing_status")
       .eq("id", data.documentId)
       .maybeSingle();
     if (error || !doc) throw new Error("المستند غير موجود — document not found");
     await assertTeacher(context.supabase, doc.course_id);
+    // One analysis per file at a time: a second click used to start a second run on the same pages.
+    if (doc.processing_status === "processing")
+      throw new Error("الملف ده بيتحلّل دلوقتي. استنى لحد ما التحليل يخلص (شريط التقدم تحت اسم الملف) وبعدها جرّب تاني.");
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
@@ -41,16 +65,17 @@ export const processDocument = createServerFn({ method: "POST" })
       .single();
     await supabaseAdmin.from("documents").update({ processing_status: "processing", processing_error: null }).eq("id", doc.id);
     try {
-      const pages = await indexDocument(supabaseAdmin, doc);
-      const result =
+      const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc);
+      const analysis =
         doc.category === "curriculum"
           ? await extractCurriculum(supabaseAdmin, doc, pages, data.language)
           : { units: 0, lessons: 0, warnings: [] as string[] };
+      const result = { ...analysis, warnings: [...ocrWarnings, ...analysis.warnings] };
       await supabaseAdmin.from("documents").update({ processing_status: "processed" }).eq("id", doc.id);
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "succeeded", result, finished_at: new Date().toISOString() }).eq("id", job.id);
       return result;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = plainError(e instanceof Error ? e.message : String(e));
       await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: msg, finished_at: new Date().toISOString() }).eq("id", job.id);
       throw new Error(msg);
