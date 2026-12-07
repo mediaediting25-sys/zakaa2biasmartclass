@@ -372,19 +372,26 @@ const chainProvider: AiProvider = {
     // PDF/OCR needs Gemini's inline document input, and image work needs Gemini's image model.
     if (input.files?.length) return geminiProvider.generateJson<T>(input);
     let firstError: unknown;
+    const failures: string[] = [];
     for (const provider of [geminiProvider, openRouterProvider, cloudflareProvider]) {
       try {
         return await provider.generateJson<T>(input);
       } catch (error) {
         firstError ??= error;
+        const message = error instanceof Error ? error.message : "";
+        failures.push(`${provider.name}: ${message.slice(0, 90)}`);
         if (!providerUnavailable(error)) throw error;
         console.warn("AI provider unavailable, trying the next one", {
           provider: provider.name,
           status: error instanceof AiError ? error.status : 0,
+          message: message.slice(0, 200),
         });
       }
     }
-    throw firstError instanceof Error ? firstError : new AiError("تعذر إكمال الطلب من كل المزوّدين", 503);
+    // Name every provider that failed, so the reason is visible instead of only the first one.
+    const summary = failures.length ? ` — ${failures.join(" · ")}` : "";
+    const base = firstError instanceof Error ? firstError.message : "تعذر إكمال الطلب من كل المزوّدين";
+    throw new AiError(`${base}${summary}`, firstError instanceof AiError ? firstError.status : 503);
   },
 };
 
