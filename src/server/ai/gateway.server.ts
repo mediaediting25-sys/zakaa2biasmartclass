@@ -55,7 +55,7 @@ const MAX_ATTEMPTS = 3; // first attempt plus at most two retries
 const REQUEST_BUDGET_MS = 240_000; // hosting may impose a shorter limit
 const ATTEMPT_TIMEOUT_MS = 90_000;
 const FALLBACK_TIMEOUT_MS = 75_000; // OpenRouter and Cloudflare get less than Gemini: the chain must stay inside the budget
-const MAX_INLINE_BASE64 = 8_000_000; // about 6 MB of binary, across ALL attachments
+export const MAX_INLINE_BASE64 = 8_000_000; // about 6 MB of binary, across ALL attachments
 const MAX_JSON_BYTES = 12_000_000;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 
