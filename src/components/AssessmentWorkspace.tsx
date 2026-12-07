@@ -18,10 +18,9 @@ import { ManualQuestionForm } from "./ManualQuestionForm";
 import { GroupPublishDialog, groupPublishError, publishedToNames, useCourseGroups, useGroupPublications } from "./GroupPublish";
 
 type Curriculum = Awaited<ReturnType<typeof loadCurriculum>>;
-// Image generation needs a paid image model and billing stays off (Ahmed, 30 Nov 2026), so the button is
-// hidden rather than failing in front of the teacher. Set this to true once billing is enabled; the
-// server side already works with no other change.
-const QUESTION_IMAGES_ENABLED = false;
+// Gemini's image model has no free tier, so the server falls back to Cloudflare flux-1-schnell, which is
+// free and working. Kept as a switch: set to false to hide the button if image generation breaks again.
+const QUESTION_IMAGES_ENABLED = true;
 
 export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseId: string; curriculum: Curriculum; refresh: () => void }) {
   const { tr, message, locale } = useI18n();
