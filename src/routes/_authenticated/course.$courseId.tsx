@@ -19,6 +19,7 @@ import {
   uploadCourseDocument,
 } from "@/lib/api";
 import { processDocument, publishCourse } from "@/lib/teacher.functions";
+import { aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
 import { PacingPanel } from "@/components/LessonTools";
 import { untyped } from "@/lib/center-catalog";
 import { supabase } from "@/integrations/supabase/client";
@@ -74,10 +75,32 @@ const statusLabel: Record<string, string> = {
     refetchInterval: (q) => (q.state.data?.some((d) => d.processing_status === "processing" || d.processing_status === "pending") ? 3000 : false),
   });
   const cur = useQuery({ queryKey: ["curriculum", courseId], queryFn: () => loadCurriculum(courseId) });
+  const usage = useQuery({ queryKey: ["ai-usage", user?.id], enabled: !!user, queryFn: () => monthlyAiUsage(user!.id) });
+  const planQ = useQuery({
+    queryKey: ["my-plan", user?.id],
+    enabled: !!user,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("teacher_access_periods")
+        .select("plan_id, ends_at")
+        .eq("teacher_id", user!.id)
+        .gt("ends_at", new Date().toISOString())
+        .order("ends_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw error;
+      return (data?.plan_id as string | undefined) ?? null;
+    },
+  });
+  const allowance = aiPdfAllowance(planQ.data);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["docs", courseId] });
     qc.invalidateQueries({ queryKey: ["curriculum", courseId] });
     qc.invalidateQueries({ queryKey: ["course", courseId] });
+    // The study-plan tab keeps its own queries; without this it showed the old unit list until a reload.
+    qc.invalidateQueries({ queryKey: ["plan-units", courseId] });
+    qc.invalidateQueries({ queryKey: ["plan-course", courseId] });
+    qc.invalidateQueries({ queryKey: ["ai-usage"] });
   };
 
   const upload = useMutation({
@@ -148,7 +171,13 @@ const statusLabel: Record<string, string> = {
             type="button"
             role="tab"
             aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
+            onClick={() => {
+              setTab(t.id);
+              if (t.id === "pacing") {
+                qc.invalidateQueries({ queryKey: ["plan-units", courseId] });
+                qc.invalidateQueries({ queryKey: ["plan-course", courseId] });
+              }
+            }}
             className={
               "shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " +
               (tab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")
@@ -172,6 +201,17 @@ const statusLabel: Record<string, string> = {
             <option value="previous_exams">{tr("امتحانات سابقة")}</option>
           </select>
           <label className="flex items-center gap-2 text-sm">{tr("لغة التوليد")}<select className="h-10 rounded-md border bg-background px-3" value={language} onChange={e => setLanguage(e.target.value as "ar" | "en")}><option value="ar">العربية</option><option value="en">English</option></select></label>
+          {usage.data && (
+            <span className="text-xs text-muted-foreground">
+              {allowance === null
+                ? locale === "ar"
+                  ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used}`
+                  : `AI analysis files this month: ${usage.data.used}`
+                : locale === "ar"
+                  ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used} من ${allowance}`
+                  : `AI analysis files this month: ${usage.data.used} of ${allowance}`}
+            </span>
+          )}
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
             <FileUp className="size-4" />
             {upload.isPending ? tr("جارٍ الرفع والتحليل…") : tr("رفع PDF")}
