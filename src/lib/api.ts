@@ -85,20 +85,13 @@ export async function uploadCourseDocument(input: {
     );
   }
 
-  // Uploading the same file again for the same course reuses its row instead of adding a second one.
-  const { data: existing } = await supabase
-    .from("documents")
-    .select("id")
-    .eq("course_id", courseId)
-    .eq("file_name", file.name)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
+  // One row per file per course. The unique index (course_id, file_name) makes this atomic, so two
+  // uploads of the same file that arrive at the same moment still land on one row instead of racing.
+  const fileName = file.name.replace(/[\u200B-\u200F\uFEFF]/g, "").trim().replace(/\s+/g, " ");
   const row = {
     course_id: courseId,
     uploaded_by: userId,
-    file_name: file.name,
+    file_name: fileName,
     storage_path: "pending",
     mime_type: file.type || "application/pdf",
     size_bytes: file.size,
@@ -108,19 +101,39 @@ export async function uploadCourseDocument(input: {
   };
 
   let doc: { id: string } | null = null;
-  if (existing?.id) {
-    const { data: updated, error: updateRowError } = await supabase
+  const upserted = await supabase
+    .from("documents")
+    .upsert(row, { onConflict: "course_id,file_name" })
+    .select("id")
+    .single();
+  if (!upserted.error) {
+    doc = upserted.data;
+  } else if (upserted.error.code === "42P10") {
+    // The unique index is not applied to this database yet, so fall back to read-then-write.
+    const { data: existing } = await supabase
       .from("documents")
-      .update(row)
-      .eq("id", existing.id)
       .select("id")
-      .single();
-    if (updateRowError) throw updateRowError;
-    doc = updated;
+      .eq("course_id", courseId)
+      .eq("file_name", fileName)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (existing?.id) {
+      const { data: updated, error: updateRowError } = await supabase
+        .from("documents")
+        .update(row)
+        .eq("id", existing.id)
+        .select("id")
+        .single();
+      if (updateRowError) throw updateRowError;
+      doc = updated;
+    } else {
+      const { data: inserted, error: docError } = await supabase.from("documents").insert(row).select("id").single();
+      if (docError) throw docError;
+      doc = inserted;
+    }
   } else {
-    const { data: inserted, error: docError } = await supabase.from("documents").insert(row).select("id").single();
-    if (docError) throw docError;
-    doc = inserted;
+    throw upserted.error;
   }
   if (!doc) throw new Error("تعذّر تسجيل الملف — could not record the document");
 
