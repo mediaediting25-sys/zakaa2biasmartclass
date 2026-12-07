@@ -213,6 +213,26 @@ function schemaInstruction(system: string, schemaName: string, schema: Record<st
   return `${system}\n\nReturn ONLY one JSON object, with no markdown fence and no commentary, that validates this JSON Schema (name: ${schemaName}):\n${JSON.stringify(schema)}`;
 }
 
+
+/** Workers AI sometimes returns a nested JSON value as a string, so array fields arrive stringified. */
+function normalizeArrays<T>(value: unknown, schema: Record<string, unknown>): T {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value as T;
+  const properties = (schema as { properties?: Record<string, { type?: string }> }).properties ?? {};
+  const out: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+  for (const [key, definition] of Object.entries(properties)) {
+    if (definition?.type !== "array") continue;
+    const current = out[key];
+    if (typeof current === "string") {
+      let parsed: unknown;
+      try { parsed = JSON.parse(current); } catch { parsed = undefined; }
+      if (Array.isArray(parsed)) { out[key] = parsed; continue; }
+      throw new AiError(`أرجع المزوّد الحقل ${key} كنص بدل قائمة`, 502);
+    }
+    if (current === undefined || current === null) out[key] = [];
+  }
+  return out as T;
+}
+
 function parseJson<T>(text: string, provider: string): T {
   const clean = text.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
   const start = clean.indexOf("{");
@@ -356,10 +376,10 @@ export const cloudflareProvider: AiProvider = {
     const response = parsed.result?.response;
     // With response_format json_object, Workers AI returns the parsed object rather than a string. Reading only
     // the string form made a perfectly good answer look like an empty response.
-    if (response && typeof response === "object") return response as T;
+    if (response && typeof response === "object") return normalizeArrays<T>(response, schema);
     const text = typeof response === "string" ? response.trim() : "";
     if (!text) throw new AiError("لم يُرجع Cloudflare AI محتوى", 502);
-    return parseJson<T>(text, "Cloudflare AI");
+    return normalizeArrays<T>(parseJson<T>(text, "Cloudflare AI"), schema);
   },
 };
 
