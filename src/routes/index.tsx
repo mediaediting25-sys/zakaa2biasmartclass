@@ -137,13 +137,13 @@ function Landing() {
               <span className="ms-1 text-primary">{ar ? "— عشان ولي الأمر يختار بسهولة." : ", so parents can choose easily."}</span>
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Button asChild size="lg">
+              <Button asChild size="lg" className="h-12 px-7 text-base font-bold">
                 <Link to="/auth" search={{ mode: "signup" }}>{ar ? "أنشئ حسابك مجانًا" : "Create a free account"}</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
+              <Button asChild size="lg" variant="outline" className="h-12 px-7 text-base font-bold">
                 <Link to="/pricing">{ar ? "الباقات والأسعار" : "Pricing"}</Link>
               </Button>
-              <Button asChild size="lg" variant="outline">
+              <Button asChild size="lg" variant="outline" className="h-12 px-7 text-base font-bold">
                 <Link to="/teachers">{ar ? "اختر معلمك" : "Find your teacher"}</Link>
               </Button>
             </div>
