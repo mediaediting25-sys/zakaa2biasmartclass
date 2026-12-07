@@ -381,7 +381,7 @@ export const setQuestionImage = createServerFn({ method: "POST" })
         if (!scene) throw new Error("تعذر تجهيز وصف الصورة الآن");
         const subject = scene;
         image = await generateQuestionImage(
-          `${subject}. ${style ? `Visual style: ${style}. ` : ""}Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that would normally carry text, such as a chalkboard, whiteboard, poster, sign, book cover, screen or name tag, is left completely blank.`,
+          `${subject}. ${style ? `Visual style: ${style}. ` : "Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. "}The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that normally carries text or symbols, including a chalkboard, whiteboard, poster, sign, book cover, screen, name tag, keyboard keys, keypad buttons, clock face, ruler or calculator display, is left completely blank.`,
         );
       } catch (e) {
         // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
