@@ -85,21 +85,44 @@ export async function uploadCourseDocument(input: {
     );
   }
 
-  const { data: doc, error: docError } = await supabase
+  // Uploading the same file again for the same course reuses its row instead of adding a second one.
+  const { data: existing } = await supabase
     .from("documents")
-    .insert({
-      course_id: courseId,
-      uploaded_by: userId,
-      file_name: file.name,
-      storage_path: "pending",
-      mime_type: file.type || "application/pdf",
-      size_bytes: file.size,
-      category,
-      processing_status: "pending",
-    })
     .select("id")
-    .single();
-  if (docError) throw docError;
+    .eq("course_id", courseId)
+    .eq("file_name", file.name)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  const row = {
+    course_id: courseId,
+    uploaded_by: userId,
+    file_name: file.name,
+    storage_path: "pending",
+    mime_type: file.type || "application/pdf",
+    size_bytes: file.size,
+    category,
+    processing_status: "pending" as const,
+    processing_error: null,
+  };
+
+  let doc: { id: string } | null = null;
+  if (existing?.id) {
+    const { data: updated, error: updateRowError } = await supabase
+      .from("documents")
+      .update(row)
+      .eq("id", existing.id)
+      .select("id")
+      .single();
+    if (updateRowError) throw updateRowError;
+    doc = updated;
+  } else {
+    const { data: inserted, error: docError } = await supabase.from("documents").insert(row).select("id").single();
+    if (docError) throw docError;
+    doc = inserted;
+  }
+  if (!doc) throw new Error("تعذّر تسجيل الملف — could not record the document");
 
   const safeName = file.name.replace(/[^\w.\-]+/g, "_");
   const path = `${courseId}/${doc.id}/${safeName}`;
