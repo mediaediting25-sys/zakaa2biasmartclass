@@ -32,10 +32,10 @@ export const Route = createFileRoute("/teachers")({
   }),
   head: () => ({
     meta: [
-      { title: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
-      { name: "description", content: "تصفح المدرسين المتاحين على ذكاؤبيا سمارت كلاس حسب المادة وقدّم طلب انضمام يصل للمدرس مباشرة." },
-      { property: "og:title", content: "المدرسون المتاحون — ذكاؤبيا سمارت كلاس" },
-      { property: "og:description", content: "اختر مادتك واطلب الانضمام لمجموعة المدرس المناسب." },
+      { title: "المعلمون المتاحون — ذكاؤبيا سمارت كلاس" },
+      { name: "description", content: "تصفح المعلمين المتاحين على ذكاؤبيا سمارت كلاس حسب المادة وقدّم طلب انضمام يصل للمعلم مباشرة." },
+      { property: "og:title", content: "المعلمون المتاحون — ذكاؤبيا سمارت كلاس" },
+      { property: "og:description", content: "اختر مادتك واطلب الانضمام لمجموعة المعلم المناسب." },
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://zakaa2biasmartclass.lovable.app/teachers" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -139,7 +139,7 @@ function TeachersPage() {
     s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
 
   const tabs: ["teachers" | "centers" | "requests", string][] = [
-    ["teachers", ar ? "المدرسون" : "Teachers"],
+    ["teachers", ar ? "المعلمون" : "Teachers"],
     ["centers", ar ? "السناتر" : "Centers"],
     ...(user && (role !== "teacher" || teacherParent) ? ([["requests", ar ? "طلباتي" : "My requests"]] as ["requests", string][]) : []),
   ];
@@ -149,10 +149,10 @@ function TeachersPage() {
     <div className="min-h-screen">
       <SiteHeader />
       <main className="mx-auto w-full max-w-6xl px-4 py-10">
-        <h1 className="font-display text-3xl font-extrabold">{ar ? "المدرسون المتاحون على المنصة" : "Teachers on the platform"}</h1>
+        <h1 className="font-display text-3xl font-extrabold">{ar ? "المعلمون المتاحون على المنصة" : "Teachers on the platform"}</h1>
         <p className="mt-2 max-w-2xl text-muted-foreground">
           {ar
-            ? "اختر المادة، ثم المدرس المناسب، واضغط «اطلب الانضمام». يصل طلبك للمدرس، وعند قبوله يضيفك لمجموعته وتظهر لك مادته فقط."
+            ? "اختر المادة، ثم المعلم المناسب، واضغط «اطلب الانضمام». يصل طلبك للمعلم، وعند قبوله يضيفك لمجموعته وتظهر لك مادته فقط."
             : "Pick a subject, then a teacher, and tap “Request to join”. The teacher receives it, and once approved adds you to their group."}
         </p>
 
@@ -199,7 +199,7 @@ function TeachersPage() {
 
         <div className="mt-4 grid gap-3 rounded-xl border border-border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Input className="h-9 w-48" maxLength={60} aria-label={ar ? "اسم المدرس" : "Teacher name"} placeholder={ar ? "اسم المدرس" : "Teacher name"} value={nameQ} onChange={(e) => setNameQ(e.target.value)} />
+            <Input className="h-9 w-48" maxLength={60} aria-label={ar ? "اسم المعلم" : "Teacher name"} placeholder={ar ? "اسم المعلم" : "Teacher name"} value={nameQ} onChange={(e) => setNameQ(e.target.value)} />
             <Input className="h-9 w-56" maxLength={60} aria-label={ar ? "مكان أو سنتر" : "Place or center"} placeholder={ar ? "مكان أو سنتر أو منطقة" : "Place, center or area"} value={placeQ} onChange={(e) => setPlaceQ(e.target.value)} />
             <select aria-label={ar ? "بعد الساعة" : "From hour"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={fromHour ?? ""} onChange={(e) => setFromHour(e.target.value === "" ? null : Number(e.target.value))}>
               <option value="">{ar ? "أي وقت" : "Any time"}</option>
@@ -228,8 +228,8 @@ function TeachersPage() {
           ) : shown.length === 0 ? (
             <p className="text-muted-foreground">
               {mode || gov || area || centerKey || slotFilter
-                ? ar ? "لا يوجد مدرسون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
-                : ar ? "لا يوجد مدرسون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
+                ? ar ? "لا يوجد معلمون يطابقون هذا الاختيار حاليًا." : "No teachers match this selection yet."
+                : ar ? "لا يوجد معلمون متاحون لهذه المادة حاليًا." : "No teachers available for this subject yet."}
             </p>
           ) : (
             shown.map((l) => (
@@ -333,7 +333,7 @@ function TeachersPage() {
                   className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
                   <p className="break-words font-semibold">{g.name}</p>
                   <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} معلم` : `${g.teacherIds.length} teacher(s)`}</p>
                 </button>
               ))}
             </div>
@@ -403,7 +403,7 @@ function RequestForm({ listing, role, defaultSubject, onDone }: { listing: Listi
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success(ar ? "تم إرسال الطلب للمدرس" : "Request sent to the teacher");
+      toast.success(ar ? "تم إرسال الطلب للمعلم" : "Request sent to the teacher");
       qc.invalidateQueries({ queryKey: ["my-join-requests"] });
       onDone();
     },
@@ -428,7 +428,7 @@ function RequestForm({ listing, role, defaultSubject, onDone }: { listing: Listi
           {listing.subjects.map((s) => <option key={s} value={s}>{subjectLabel(s, locale, catalog.data)}</option>)}
         </select>
       )}
-      <Textarea rows={2} placeholder={ar ? "رسالة للمدرس (اختياري): الصف، المدرسة…" : "Message (optional): grade, school…"} value={message} onChange={(e) => setMessage(e.target.value)} />
+      <Textarea rows={2} placeholder={ar ? "رسالة للمعلم (اختياري): الصف، المدرسة…" : "Message (optional): grade, school…"} value={message} onChange={(e) => setMessage(e.target.value)} />
       <div className="flex gap-2">
         <Button type="submit" className="flex-1" disabled={send.isPending}>{ar ? "إرسال الطلب" : "Send request"}</Button>
         <Button type="button" variant="ghost" onClick={onDone}>{ar ? "إلغاء" : "Cancel"}</Button>
