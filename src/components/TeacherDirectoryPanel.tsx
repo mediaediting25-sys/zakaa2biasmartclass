@@ -136,7 +136,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
       });
       if (error) throw error;
     },
-    onSuccess: () => { toast.success(ar ? "تم حفظ ملفك في دليل المدرسين" : "Directory profile saved"); qc.invalidateQueries({ queryKey: ["my-listing"] }); },
+    onSuccess: () => { toast.success(ar ? "تم حفظ ملفك في دليل المعلمين" : "Directory profile saved"); qc.invalidateQueries({ queryKey: ["my-listing"] }); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -247,12 +247,12 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
       <div className={show("profile")}>
       <form className="surface grid gap-3 rounded-2xl p-5" onSubmit={(e) => { e.preventDefault(); if (name.trim()) save.mutate(); }}>
         <h2 className="flex items-center gap-2 font-display text-xl font-bold">
-          <Megaphone className="size-5 text-primary" /> {ar ? "ملفي في دليل المدرسين" : "My directory profile"}
+          <Megaphone className="size-5 text-primary" /> {ar ? "ملفي في دليل المعلمين" : "My directory profile"}
         </h2>
-        <p className="text-xs text-muted-foreground">{ar ? "يظهر للطلاب وأولياء الأمور في صفحة «المدرسون» ليطلبوا الانضمام إليك." : "Shown on the Teachers page so students and parents can request to join."}</p>
+        <p className="text-xs text-muted-foreground">{ar ? "يظهر للطلاب وأولياء الأمور في صفحة «المعلمون» ليطلبوا الانضمام إليك." : "Shown on the Teachers page so students and parents can request to join."}</p>
         <div className="flex flex-wrap items-center gap-3">
           <TeacherPhoto path={photoPath} name={name} />
-          <label className="grid gap-2 text-sm">{ar ? "صورة المدرس" : "Teacher photo"}<Input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadPhoto.isPending} onChange={e => { const file = e.target.files?.[0]; if (file) uploadPhoto.mutate(file); e.target.value = ""; }} /></label>
+          <label className="grid gap-2 text-sm">{ar ? "صورة المعلم" : "Teacher photo"}<Input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadPhoto.isPending} onChange={e => { const file = e.target.files?.[0]; if (file) uploadPhoto.mutate(file); e.target.value = ""; }} /></label>
           {photoPath && <Button type="button" variant="outline" onClick={() => setPhotoPath(null)}>{ar ? "إزالة الصورة" : "Remove photo"}</Button>}
         </div>
         <Input placeholder={ar ? "الاسم الظاهر" : "Display name"} value={name} onChange={(e) => setName(e.target.value)} required />
@@ -303,7 +303,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
         </fieldset>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={listed} onChange={(e) => setListed(e.target.checked)} />
-          {ar ? "اظهر في دليل المدرسين" : "Show me in the directory"}
+          {ar ? "اظهر في دليل المعلمين" : "Show me in the directory"}
         </label>
         <Button type="submit" disabled={save.isPending || uploadPhoto.isPending}>{ar ? "حفظ" : "Save"}</Button>
       </form>
@@ -312,7 +312,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
       <div className={show("centers")}>
       <section className="surface grid content-start gap-3 rounded-2xl p-5">
         <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
-        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمنطقة والمحافظة يظهرون للجميع في صفحة «المدرسون» حتى بدون تسجيل دخول." : "Name, address, area and governorate are shown to everyone on the Teachers page, even signed out."}</p>
+        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمنطقة والمحافظة يظهرون للجميع في صفحة «المعلمون» حتى بدون تسجيل دخول." : "Name, address, area and governorate are shown to everyone on the Teachers page, even signed out."}</p>
         {!listing.data ? (
           <p className="text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا ثم أضف السناتر." : "Save your profile first, then add centers."}</p>
         ) : (
