@@ -11,8 +11,8 @@
  */
 
 @theme inline {
-  --font-sans: "Cairo", "Sora", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Sora", "Cairo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "IBM Plex Sans Arabic", "Cairo", "Sora", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "IBM Plex Sans Arabic", "Sora", "Cairo", ui-sans-serif, system-ui, sans-serif;
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
