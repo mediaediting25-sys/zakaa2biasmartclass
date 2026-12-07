@@ -47,15 +47,15 @@ export function SiteHeader() {
           {pathname !== "/" && <BackButton />}
           <InstallButton />
           <ThemeToggle />
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex">
             <Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/teachers">{teachersLabel}</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex"><Link to="/teachers">{teachersLabel}</Link></Button>
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex">
             <Link to="/pricing">{tr("الباقات والأسعار")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex"><Link to="/news">{tr("الأخبار")}</Link></Button>
-          <Button variant="ghost" size="sm" className="shrink-0" onClick={toggleLocale} aria-label={t("nav.language")} title={t("nav.language")}>
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex"><Link to="/news">{tr("الأخبار")}</Link></Button>
+          <Button variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-sm font-bold" onClick={toggleLocale} aria-label={t("nav.language")} title={t("nav.language")}>
             <Languages className="size-4" />
             <span className="hidden sm:inline">{t("nav.language")}</span>
           </Button>
@@ -67,7 +67,7 @@ export function SiteHeader() {
                 <span className="font-medium">{profile?.full_name || user.email}</span>
                 {role && <span className="ms-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{roleLabel[role]}</span>}
               </span>
-              <Button asChild size="sm" className="shrink-0 whitespace-nowrap">
+              <Button asChild size="sm" className="h-9 shrink-0 whitespace-nowrap px-4 text-sm font-bold">
                 <Link to={homeForRole(role)}>{t("nav.dashboard")}</Link>
               </Button>
               <Button variant="ghost" size="sm" onClick={signOut} aria-label={t("nav.signOut")}>
@@ -76,7 +76,7 @@ export function SiteHeader() {
             </>
           ) : (
             !loading && (
-              <Button asChild size="sm" className="shrink-0 whitespace-nowrap">
+              <Button asChild size="sm" className="h-9 shrink-0 whitespace-nowrap px-4 text-sm font-bold">
                 <Link to="/auth">{t("nav.signIn")}</Link>
               </Button>
             )
