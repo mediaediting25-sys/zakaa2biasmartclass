@@ -80,7 +80,7 @@ function Landing() {
       <SiteHeader />
 
       <div
-        className="relative w-full"
+        className="relative mx-auto w-full max-w-6xl"
         style={{
           maskImage: "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
           WebkitMaskImage: "linear-gradient(to right, transparent 0%, #000 5%, #000 95%, transparent 100%)",
@@ -94,6 +94,10 @@ function Landing() {
           decoding="async"
           alt={ar ? "ذكاؤبيا سمارت كلاس" : "Zakaa2obia Smart class"}
           className="block h-auto w-full"
+          style={{
+            maskImage: "linear-gradient(to bottom, #000 0%, #000 82%, transparent 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 82%, transparent 100%)",
+          }}
         />
       </div>
 
