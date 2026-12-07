@@ -376,7 +376,10 @@ export const setQuestionImage = createServerFn({ method: "POST" })
         } catch (e) {
           console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
         }
-        const subject = scene || `An educational scene about: ${q.stem}`;
+        // No scene means the scene model could not be reached. A generic classroom picture would be wrong for
+        // this question, so no image is better than a misleading one.
+        if (!scene) throw new Error("تعذر تجهيز وصف الصورة الآن");
+        const subject = scene;
         image = await generateQuestionImage(
           `${subject}. ${style ? `Visual style: ${style}. ` : ""}Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that would normally carry text, such as a chalkboard, whiteboard, poster, sign, book cover, screen or name tag, is left completely blank.`,
         );
