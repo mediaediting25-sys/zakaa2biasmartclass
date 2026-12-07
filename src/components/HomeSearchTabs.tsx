@@ -32,7 +32,7 @@ function TeachersTab({ ar }: { ar: boolean }) {
     <div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {!q.data?.length ? (
-          <p className="text-muted-foreground">{ar ? "سيظهر المدرسون هنا فور انضمامهم للدليل." : "Teachers will appear here once they join the directory."}</p>
+          <p className="text-muted-foreground">{ar ? "سيظهر المعلمون هنا فور انضمامهم للدليل." : "Teachers will appear here once they join the directory."}</p>
         ) : (
           q.data.map((t) => (
             <Link key={t.teacher_id} to="/teachers" className="surface flex items-center gap-3 rounded-2xl p-5 transition-shadow hover:shadow-lg">
@@ -45,7 +45,7 @@ function TeachersTab({ ar }: { ar: boolean }) {
           ))
         )}
       </div>
-      <div className="mt-4"><Button asChild variant="outline"><Link to="/teachers">{ar ? "عرض كل المدرسين" : "All teachers"}</Link></Button></div>
+      <div className="mt-4"><Button asChild variant="outline"><Link to="/teachers">{ar ? "عرض كل المعلمين" : "All teachers"}</Link></Button></div>
     </div>
   );
 }
@@ -94,12 +94,12 @@ function CentersTab({ ar }: { ar: boolean }) {
             <Link key={g.key} to="/teachers" search={{ gov: g.governorate, ...(g.area ? { area: g.area } : {}), center: g.key }} className="surface min-w-0 rounded-2xl p-4 transition-shadow hover:shadow-lg">
               <p className="break-words font-display font-bold">{g.name}</p>
               <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} مدرس` : `${g.teacherIds.length} teacher(s)`}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} معلم` : `${g.teacherIds.length} teacher(s)`}</p>
             </Link>
           ))}
         </div>
       )}
-      <div className="mt-4"><Button asChild variant="outline"><Link to="/teachers" search={gov ? { gov, ...(area ? { area } : {}) } : {}}>{ar ? "عرض كل السناتر والمدرسين" : "All centers and teachers"}</Link></Button></div>
+      <div className="mt-4"><Button asChild variant="outline"><Link to="/teachers" search={gov ? { gov, ...(area ? { area } : {}) } : {}}>{ar ? "عرض كل السناتر والمعلمين" : "All centers and teachers"}</Link></Button></div>
     </div>
   );
 }
@@ -110,7 +110,7 @@ export function HomeSearchTabs({ ar }: { ar: boolean }) {
   return (
     <section id="find-teacher" className="mx-auto w-full max-w-6xl scroll-mt-24 px-4 py-12" aria-labelledby="home-search-title">
       <h2 id="home-search-title" className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "ابحث عن معلمك" : "Find your teacher"}</h2>
-      <p className="mt-2 text-muted-foreground">{ar ? "ابحث بالمادة، أو بالمدرس، أو بالسنتر القريب منك." : "Search by subject, by teacher, or by a center near you."}</p>
+      <p className="mt-2 text-muted-foreground">{ar ? "ابحث بالمادة، أو بالمعلم، أو بالسنتر القريب منك." : "Search by subject, by teacher, or by a center near you."}</p>
       <Tabs dir={ar ? "rtl" : "ltr"} value={tab} onValueChange={setTab} className="mt-6">
         <div className="overflow-x-auto">
           <TabsList className="h-auto min-w-max gap-1 bg-muted p-2">
