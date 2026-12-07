@@ -1,9 +1,10 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GraduationCap, Languages, LogOut } from "lucide-react";
+import { Languages, LogOut } from "lucide-react";
 
 import { NotificationBell } from "@/components/NotificationBell";
 import { BackButton } from "@/components/BackButton";
+import roboLogo from "@/assets/robo-logo.png";
 import { InstallButton } from "@/components/InstallButton";
 import { useLocation } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -21,7 +22,7 @@ export function SiteHeader() {
   const { data: role } = useRole(user);
   const { data: profile } = useProfile(user);
   const roleLabel: Record<string, string> = { teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر"), admin: tr("مدير") };
-  const teachersLabel = locale === "ar" ? "المدرسون المتاحون" : "Available teachers";
+  const teachersLabel = locale === "ar" ? "المعلمون المتاحون" : "Available teachers";
   const navigate = useNavigate();
   const pathname = useLocation({ select: (l) => l.pathname });
   const queryClient = useQueryClient();
@@ -37,9 +38,7 @@ export function SiteHeader() {
     <header className="site-header sticky top-0 z-40 border-b border-border/70 bg-sidebar backdrop-blur">
       <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-4 sm:px-4">
         <Link to="/" className="flex min-w-0 shrink-0 items-center gap-2 font-display text-lg font-bold">
-          <span className="grid size-9 place-items-center rounded-xl bg-primary text-primary-foreground">
-            <GraduationCap className="size-5" />
-          </span>
+          <img src={roboLogo} alt="" aria-hidden="true" width={36} height={36} className="size-9 rounded-xl object-cover" />
           <span className="hidden truncate sm:inline">{t("app.name")}</span>
         </Link>
 
