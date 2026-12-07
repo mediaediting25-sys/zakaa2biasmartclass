@@ -214,6 +214,18 @@ function schemaInstruction(system: string, schemaName: string, schema: Record<st
 }
 
 
+/** Reads JSON out of a model string, tolerating code fences and text around the value. */
+function parseLoose(text: string): unknown {
+  const clean = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  try { return JSON.parse(clean); } catch { /* the value may be wrapped in prose */ }
+  const start = clean.search(/[[{]/);
+  const end = Math.max(clean.lastIndexOf("]"), clean.lastIndexOf("}"));
+  if (start >= 0 && end > start) {
+    try { return JSON.parse(clean.slice(start, end + 1)); } catch { /* not JSON at all */ }
+  }
+  return undefined;
+}
+
 /** Workers AI sometimes returns a nested JSON value as a string, so array fields arrive stringified. */
 function normalizeArrays<T>(value: unknown, schema: Record<string, unknown>): T {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value as T;
@@ -223,8 +235,9 @@ function normalizeArrays<T>(value: unknown, schema: Record<string, unknown>): T 
     if (definition?.type !== "array") continue;
     const current = out[key];
     if (typeof current === "string") {
-      let parsed: unknown;
-      try { parsed = JSON.parse(current); } catch { parsed = undefined; }
+      let parsed = parseLoose(current);
+      // A double-encoded value parses into another string, so unwrap it once more.
+      if (typeof parsed === "string") parsed = parseLoose(parsed);
       if (Array.isArray(parsed)) { out[key] = parsed; continue; }
       throw new AiError(`أرجع المزوّد الحقل ${key} كنص بدل قائمة`, 502);
     }
