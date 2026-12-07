@@ -116,10 +116,10 @@ export function TeacherSubscription({ userId }: { userId: string }) {
     const { error } = await supabase.rpc("request_teacher_subscription", { _plan_id: plan, _billing_cycle: cycle });
     if (error) throw error;
   }, onSuccess: async () => { setPaymentOpen(false); await qc.invalidateQueries({ queryKey: ["teacher-subscription", userId] }); toast.success(tr("تم إرسال طلب التجديد")); }, onError: () => toast.error(tr("تعذر إرسال طلب التجديد")) });
+  const usage = useQuery({ queryKey: ["ai-usage", userId], queryFn: () => monthlyAiUsage(userId) });
   if (data.isPending) return <p role="status">{tr("جارٍ التحميل…")}</p>;
   if (data.isError) return <p role="alert" className="text-destructive">{tr("تعذر تحميل الاشتراكات")}</p>;
   const status = teacherAccessStatus(data.data.periods, data.data.createdAt);
-  const usage = useQuery({ queryKey: ["ai-usage", userId], queryFn: () => monthlyAiUsage(userId) });
   const allowance = aiPdfAllowance(status.period?.plan_id);
   const pending = data.data.requests.some(r => r.status === "pending");
   const labels = { active: tr("مدة سارية"), expired: tr("انتهت المدة"), upcoming: tr("مدة قادمة"), unset: tr("لم تُحدد مدة بعد") };
