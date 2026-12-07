@@ -357,26 +357,28 @@ export const setQuestionImage = createServerFn({ method: "POST" })
       const { generateQuestionImage, getProvider } = await import("@/server/ai/gateway.server");
       let image: { base64: string; mimeType: string } | null = null;
       try {
-        // Image models follow short English scene descriptions, not Arabic questions. The text model turns the
-        // question and its answer into one visual scene, so the picture matches the idea being asked about.
+        // Image models follow short English scene descriptions, not Arabic questions. The scene always comes
+        // from the question itself; a teacher's note only changes the style, never the subject.
         const answer = String((q.correct_answer as { value?: unknown } | null)?.value ?? "").slice(0, 300);
         let scene = "";
+        let style = "";
         try {
-          const out = await getProvider().generateJson<{ scene: string }>({
+          const out = await getProvider().generateJson<{ scene: string; style: string }>({
             schemaName: "image_scene",
-            schema: { type: "object", additionalProperties: false, required: ["scene"], properties: { scene: { type: "string" } } },
+            schema: { type: "object", additionalProperties: false, required: ["scene", "style"], properties: { scene: { type: "string" }, style: { type: "string" } } },
             effort: "low",
             system:
-              "You write prompts for an image generator that illustrates school questions. Reply with ONE English scene description of 25 to 50 words: concrete objects, characters and setting that show the IDEA of the question (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). Describe only what is visible. Never include any words, letters, numbers, labels or writing in the scene. Do not name the answer as a caption. If the user message contains a TEACHER IDEA, base the scene on it first (translate it to English) and use the question only for context.",
-            user: `${data.hint ? `TEACHER IDEA: ${data.hint}\n` : ""}Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
+              "You write prompts for an image generator that illustrates school questions. Reply with a scene and a style. SCENE: ONE English description of 25 to 50 words of the concrete objects, characters and setting that show the IDEA of the question itself, chosen from the question, the correct answer and the explanation (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). The scene must come from the question and never from the teacher's note. Describe only what is visible. Never include words, letters, numbers, labels or writing in the scene. Do not write the answer as a caption. STYLE: if the message has a TEACHER STYLE, translate it to English and return a short visual style directive (colours, drawing style, mood, level of detail); otherwise return an empty string.",
+            user: `${data.hint ? `TEACHER STYLE: ${data.hint}\n` : ""}Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
           });
           scene = typeof out.scene === "string" ? out.scene.trim().slice(0, 600) : "";
+          style = typeof out.style === "string" ? out.style.trim().slice(0, 300) : "";
         } catch (e) {
           console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
         }
-        const subject = scene || (data.hint ? `An educational scene showing: ${data.hint}` : `An educational scene about: ${q.stem}`);
+        const subject = scene || `An educational scene about: ${q.stem}`;
         image = await generateQuestionImage(
-          `${subject}. Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. Purely visual picture with no text: no letters, no words, no numbers, no captions, no signs, no writing anywhere.`,
+          `${subject}. ${style ? `Visual style: ${style}. ` : ""}Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that would normally carry text, such as a chalkboard, whiteboard, poster, sign, book cover, screen or name tag, is left completely blank.`,
         );
       } catch (e) {
         // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
