@@ -158,7 +158,7 @@ function StudentHome() {
 
       <div className="grid gap-4">
         {courses.map((c: any) => (
-          <Card key={c.id} className="p-5">
+          <Card key={c.id} id={`course-${c.id}`} className="scroll-mt-24 p-5">
             <h3 className="mb-1 text-lg font-semibold">{c.title}</h3>
             <p className="mb-4 text-sm text-muted-foreground">{[c.subject, c.grade_level].filter(Boolean).join(" · ")}</p>
             <CourseActivities courseId={c.id} />
