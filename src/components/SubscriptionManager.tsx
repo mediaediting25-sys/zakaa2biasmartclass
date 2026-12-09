@@ -8,6 +8,7 @@ import { formatDay } from "@/lib/date-format";
 import { PLANS } from "@/lib/plans";
 import { accessStatus, teacherAccessStatus, subscriptionEnd } from "@/lib/subscriptions";
 import { aiCaps, aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
+import { showAiTopup } from "@/lib/ai-limit";
 import { TEACHER_ACCESS_EXPIRED } from "@/lib/teacher-access";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -120,7 +121,7 @@ export function TeacherSubscription({ userId }: { userId: string }) {
   if (data.isPending) return <p role="status">{tr("جارٍ التحميل…")}</p>;
   if (data.isError) return <p role="alert" className="text-destructive">{tr("تعذر تحميل الاشتراكات")}</p>;
   const status = teacherAccessStatus(data.data.periods, data.data.createdAt);
-  const allowance = aiPdfAllowance(status.period?.plan_id);
+  const allowance = usage.data ? usage.data.cap : aiPdfAllowance(status.period?.plan_id);
   // نفس الأرقام اللي على كارت الباقة: مصدرها واحد (AI_CAPS) فمستحيل يختلفوا.
   const caps = aiCaps(status.period?.plan_id);
   const fullBooks = caps ? Math.floor(caps.books / 3) : 0;
@@ -128,7 +129,7 @@ export function TeacherSubscription({ userId }: { userId: string }) {
     ? ""
     : locale === "ar"
       ? fullBooks >= 1
-        ? `${caps.books} ملف بالذكاء الاصطناعي (بحد أقصى ${fullBooks} كتب كاملة)`
+        ? `${caps.books} ملف بالذكاء الاصطناعي (${fullBooks === 1 ? "كتاب كامل واحد" : `بحد أقصى ${fullBooks} كتب كاملة`})`
         : `${caps.books} ملف بالذكاء الاصطناعي`
       : fullBooks >= 1
         ? `${caps.books} AI files (up to ${fullBooks} full books)`
@@ -139,15 +140,26 @@ export function TeacherSubscription({ userId }: { userId: string }) {
     <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><CalendarClock className="size-5 text-primary" />{tr("اشتراكي")}</h2>
     <p className={!data.data.active ? "text-destructive" : "text-primary"}>{data.data.active ? status.period?.isTrial ? tr("تجربة مجانية — 30 يومًا") : tr("مدة سارية") : labels[status.status]}</p>
     {usage.data && (
-      <p className="mt-1 text-sm text-muted-foreground">
-        {allowance === null
-          ? locale === "ar"
-            ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used} (بلا حد في باقتك)`
-            : `AI analysis files this month: ${usage.data.used} (no limit on your plan)`
-          : locale === "ar"
-            ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used} من ${allowance}`
-            : `AI analysis files this month: ${usage.data.used} of ${allowance}`}
-      </p>
+      <div className="mt-1 space-y-0.5 text-sm text-muted-foreground">
+        <p>
+          {locale === "ar"
+            ? `ملفات التحليل هذا الشهر: ${usage.data.used}${allowance === null ? " (بلا حد في باقتك)" : ` من ${allowance}`}`
+            : `AI analysis files this month: ${usage.data.used}${allowance === null ? " (no limit on your plan)" : ` of ${allowance}`}`}
+        </p>
+        {usage.data.quota.caps && (
+          <p>
+            {locale === "ar"
+              ? `أطقم الأسئلة: ${usage.data.quota.used.quiz} من ${usage.data.quota.caps.quiz} · العروض: ${usage.data.quota.used.presentation} من ${usage.data.quota.caps.presentation}`
+              : `Quiz sets: ${usage.data.quota.used.quiz} of ${usage.data.quota.caps.quiz} · Presentations: ${usage.data.quota.used.presentation} of ${usage.data.quota.caps.presentation}`}
+          </p>
+        )}
+        {!usage.data.quota.exempt && (
+          <p>
+            {locale === "ar" ? `رصيد إضافي: ${usage.data.credits} وحدة` : `Extra credit: ${usage.data.credits} units`}{" "}
+            <button type="button" className="font-medium text-primary underline" onClick={showAiTopup}>{locale === "ar" ? "اشترِ رصيد إضافي" : "Buy extra credit"}</button>
+          </p>
+        )}
+      </div>
     )}
     {caps && (
       <div className="mt-3 max-w-md rounded-lg border border-border p-3 text-sm">
