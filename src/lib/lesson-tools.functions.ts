@@ -31,13 +31,14 @@ export const generatePresentation = createServerFn({ method: "POST" }).middlewar
     const { data: allowed } = await context.supabase.rpc("is_course_teacher", { _course_id: lesson.course_id });
     if (!allowed) throw new Error("غير مصرح");
     await requireTeacherAccess(context.supabase);
-    const { buildPresentation } = await import("@/server/ai/presentations.server");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    // The unit is taken before the AI module is loaded, so an exhausted teacher is refused at once.
     const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
     const languages: ("ar" | "en")[] = data.language === "both" ? ["ar", "en"] : [data.language];
     // One unit per language, taken before the first model call. Nothing is saved until all of them are built, so a failure refunds everything.
     const eventId = await reserveAi(supabaseAdmin, context.userId, "presentation", languages.length, `lesson:${data.lessonId}`);
     try {
+      const { buildPresentation } = await import("@/server/ai/presentations.server");
       const rows = [];
       for (const language of languages) {
         const result = await buildPresentation(context.supabase, data.lessonId, language, data.age, data);
