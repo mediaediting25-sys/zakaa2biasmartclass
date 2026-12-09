@@ -22,7 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useSession } from "@/hooks/useSession";
 import { supabase } from "@/integrations/supabase/client";
-import { administrativePermissions, canUseAdminSection, canManageBlock, canManageRoles, managedRoles, type AdministrativePermission } from "@/lib/admin";
+import { administrativePermissions, canUseAdminSection, canGrantPermission, canManageBlock, canManageRoles, managedRoles, type AdministrativePermission } from "@/lib/admin";
 import { untyped } from "@/lib/center-catalog";
 import { setAccountBlocked } from "@/lib/admin.functions";
 import { useI18n } from "@/lib/i18n";
@@ -165,7 +165,7 @@ function AdminPage() {
         <div className="flex flex-wrap items-center gap-2">
           {managedRoles.map(role => {
             const granted = u.roles.includes(role);
-            return <Button key={role} size="sm" variant={granted ? "default" : "outline"} aria-pressed={granted} disabled={!manageRoles || change.isPending || blocking.isPending || sections.isPending || !canManageRoles(access.data === true, u, role) || (granted && u.roles.length === 1)} onClick={() => {
+            return <Button key={role} size="sm" variant={granted ? "default" : "outline"} aria-pressed={granted} disabled={!manageRoles || change.isPending || blocking.isPending || sections.isPending || !canManageRoles(access.data === true, u, role, mine.includes("general_admin")) || (granted && u.roles.length === 1)} onClick={() => {
               if (window.confirm(tr("تأكيد تغيير صلاحيات هذا المستخدم؟"))) change.mutate({ id: u.user_id, role, grant: !granted });
             }}>{labels[role]}</Button>;
           })}
@@ -183,12 +183,12 @@ function AdminPage() {
             {tr(u.is_blocked ? "إلغاء الحظر" : "حظر")}
           </Button>}
         </div>
-        {access.data && u.roles.includes("admin") && !u.is_owner && <fieldset className="w-full border-t border-border pt-4">
+        {(access.data || mine.includes("general_admin")) && u.roles.includes("admin") && !u.is_owner && <fieldset className="w-full border-t border-border pt-4">
           <legend className="px-2 text-sm font-semibold">{tr("الأقسام الإدارية")}</legend>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{administrativePermissions.map(permission => {
             const granted = permissions.data?.some(p => p.user_id === u.user_id && p.permission === permission) === true;
             return <label key={permission} className="flex min-w-0 items-start gap-2 text-sm">
-              <Checkbox checked={granted} disabled={sections.isPending || change.isPending} onCheckedChange={checked => {
+              <Checkbox checked={granted} disabled={sections.isPending || change.isPending || !canGrantPermission(access.data === true, mine, permission)} onCheckedChange={checked => {
                 if (window.confirm(tr("تأكيد تغيير القسم الإداري لهذا المدير؟"))) sections.mutate({ id: u.user_id, permission, grant: checked === true });
               }} /><span>{sectionLabels[permission]}</span>
             </label>;
@@ -198,7 +198,7 @@ function AdminPage() {
       {!rows.length && <p className="py-8 text-muted-foreground">{tr("لا توجد نتائج")}</p>}
     </>}
     </div>}
-    {ready && user && visibleSections.includes("invites") && <div className={activeTab === "invites" ? "" : "hidden"}><AdminInvites /></div>}
+    {ready && user && visibleSections.includes("invites") && <div className={activeTab === "invites" ? "" : "hidden"}><AdminInvites isOwner={access.data === true} mine={mine} /></div>}
     {ready && user && visibleSections.includes("pricing") && <div className={activeTab === "pricing" ? "" : "hidden"}><PlatformEditors sections={["pricing"]} userId={user.id} /></div>}
     {ready && user && visibleSections.includes("subscriptions") && <div className={activeTab === "subscriptions" ? "" : "hidden"}><SubscriptionManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("news") && <div className={activeTab === "news" ? "" : "hidden"}><PlatformEditors sections={["news"]} userId={user.id} /></div>}
