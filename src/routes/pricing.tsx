@@ -43,12 +43,12 @@ const CURRENCIES: { id: Currency; ar: string; en: string }[] = [
   { id: "usd", ar: "دولار", en: "USD" },
 ];
 
-// الرصيد الإضافي: نفس عدد الملفات في كل عملة (4 ملفات)، والسعر متدرج مع أسعار الباقات.
+// الرصيد الإضافي: نفس عدد الوحدات في كل عملة (4 وحدات؛ الوحدة = ملف تحليل أو طقم أسئلة أو عرض)، والسعر متدرج مع أسعار الباقات.
 const ADDONS = {
-  egp: { ar: "100 ج.م = 4 ملفات إضافية", en: "EGP 100 = 4 extra files" },
-  sar: { ar: "8 ر.س = 4 ملفات إضافية", en: "SAR 8 = 4 extra files" },
-  aed: { ar: "8 د.إ = 4 ملفات إضافية", en: "AED 8 = 4 extra files" },
-  usd: { ar: "8 دولار = 4 ملفات إضافية", en: "$8 = 4 extra files" },
+  egp: { ar: "100 ج.م = 4 وحدات إضافية (ملف أو طقم أسئلة أو عرض)", en: "EGP 100 = 4 extra units (a file, a quiz set or a presentation)" },
+  sar: { ar: "8 ر.س = 4 وحدات إضافية (ملف أو طقم أسئلة أو عرض)", en: "SAR 8 = 4 extra units (a file, a quiz set or a presentation)" },
+  aed: { ar: "8 د.إ = 4 وحدات إضافية (ملف أو طقم أسئلة أو عرض)", en: "AED 8 = 4 extra units (a file, a quiz set or a presentation)" },
+  usd: { ar: "8 دولار = 4 وحدات إضافية (ملف أو طقم أسئلة أو عرض)", en: "$8 = 4 extra units (a file, a quiz set or a presentation)" },
 } as const;
 
 const ALL_CARDS = [...PLANS, ...COMING_SOON_PLANS];
@@ -207,8 +207,8 @@ function PricingPage() {
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-relaxed text-muted-foreground">
             {ar
-              ? "كل باقة تشمل رصيد ملفات شهري للذكاء الاصطناعي. لو خلص خلال الشهر، يظل كل الطلاب يحلون ويظهر لهم النتائج والتقارير بشكل طبيعي، ويمكنك شراء رصيد إضافي فقط إذا أردت رفع مذكرات جديدة."
-              : "Each plan includes a monthly AI upload allowance. If it runs out, students keep solving and reports keep working normally — buy extra credits only when you want new uploads."}
+              ? "كل باقة تشمل رصيدًا شهريًا للذكاء الاصطناعي (ملفات وأطقم أسئلة وعروض). لو خلص خلال الشهر، يظل كل الطلاب يحلون ويظهر لهم النتائج والتقارير بشكل طبيعي، ويمكنك شراء رصيد إضافي فقط إذا أردت رفع مذكرات جديدة."
+              : "Each plan includes a monthly AI allowance (files, quiz sets and presentations). If it runs out, students keep solving and reports keep working normally — buy extra credits only when you want new uploads."}
           </p>
           <p className="mt-3 text-sm font-medium" dir={ar ? "rtl" : "ltr"}>
             {ar ? "رصيد إضافي: " : "Extra credit: "}
