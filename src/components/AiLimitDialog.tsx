@@ -25,7 +25,9 @@ export function AiLimitDialog() {
   const [sending, setSending] = useState(false);
   const [email, setEmail] = useState("");
 
-  useEffect(() => onAiLimit((e) => { setEvent(e); setPaying(!e.info); setSending(false); }), []);
+  // Always start on the request button, even when opened from the subscription screen: the pending row
+  // must be written before the payment details are shown, otherwise the teacher pays with no record.
+  useEffect(() => onAiLimit((e) => { setEvent(e); setPaying(false); setSending(false); }), []);
   useEffect(() => {
     if (!event) return;
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""), () => setEmail(""));
