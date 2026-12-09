@@ -350,13 +350,14 @@ export const generateAssessmentBatch = createServerFn({ method: "POST" })
     if (error) throw error;
     if (!lessons?.length) throw new Error("لا توجد دروس في الجزء المختار");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { generateLessonQuestions } = await import("@/server/ai/pipelines.server");
-    // One reservation for the whole batch, taken before the first lesson is generated.
+    // One reservation for the whole batch, taken before the AI module is even loaded, so a teacher who
+    // is out of units is refused at once instead of waiting for the pipeline to warm up.
     const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
     const eventId = await reserveAi(supabaseAdmin, context.userId, "quiz", quizUnits(data.count, data.language), `course:${data.courseId}`);
     let created = 0;
     const warnings: string[] = [];
     try {
+      const { generateLessonQuestions } = await import("@/server/ai/pipelines.server");
       for (const allocation of distributeQuestionCount(data.count, lessons.map(l => l.id))) {
         const result = await generateLessonQuestions(supabaseAdmin, allocation.lessonId, { ...data, count: allocation.count, homework: data.kind === "homework" });
         created += result.created; warnings.push(...result.warnings);
