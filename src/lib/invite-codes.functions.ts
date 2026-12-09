@@ -32,7 +32,7 @@ export const generateResetCode = createServerFn({ method: "POST" })
     if (allowed.error || allowed.data !== true) throw new Error("Forbidden");
 
     const { issueResetCode } = await import("@/server/invite-codes.server");
-    const result = await issueResetCode(data.requestId);
+    const result = await issueResetCode(data.requestId, context.userId);
     await rpc("review_reset_request", { _id: data.requestId, _approve: true, _note: "تم إنشاء كود استعادة" });
     return result;
   });
