@@ -162,8 +162,8 @@ export function AssistantManager({ userId }: { userId: string }) {
     <form key={settings.data ?? "number"} className="surface max-w-2xl space-y-2 p-5" onSubmit={(e) => { e.preventDefault(); saveNumber.mutate(e.currentTarget); }}>
       <label className="block font-semibold" htmlFor="zeko-number">{t.numberLabel}</label>
       <div className="flex flex-wrap items-center gap-2">
-        <Input id="zeko-number" name="number" dir="ltr" inputMode="tel" required defaultValue={settings.data} className="min-w-0 flex-1" />
-        <Button type="submit" disabled={saveNumber.isPending}><Save className="size-4" />{t.saveNumber}</Button>
+        <Input id="zeko-number" name="number" dir="ltr" inputMode="tel" required defaultValue={settings.data} className="min-w-0 flex-1 basis-full sm:basis-auto" />
+        <Button type="submit" disabled={saveNumber.isPending} className="w-full sm:w-auto"><Save className="size-4" />{t.saveNumber}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{t.numberHint}</p>
     </form>
@@ -187,7 +187,7 @@ export function AssistantManager({ userId }: { userId: string }) {
                   {entry.audience.map((audience) => <span key={audience} className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-bold text-primary">{zekoAudienceLabel(locale, audience)}</span>)}
                   <span>{entry.steps_ar.length} {locale === "ar" ? "خطوة" : "steps"}</span>
                   <span className={entry.enabled ? "text-success" : ""}>{entry.enabled ? t.live : t.off}</span>
-                  <span className="font-mono text-xs" dir="ltr">{entry.slug}</span>
+                  <span className="min-w-0 break-all font-mono text-xs" dir="ltr">{entry.slug}</span>
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -210,21 +210,22 @@ export function AssistantManager({ userId }: { userId: string }) {
       {audit.isPending ? <p role="status">{tr("جارٍ التحميل…")}</p>
         : audit.isError ? <p role="alert" className="text-destructive">{t.loadFailed}</p>
           : !audit.data.length ? <p className="text-muted-foreground">{t.auditEmpty}</p>
-            : <ul className="divide-y divide-border text-sm">{audit.data.map((row) => <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+            : <ul className="divide-y divide-border text-sm">{audit.data.map((row) => <li key={row.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2">
               <span className="font-semibold">{actionLabel[row.action] ?? row.action}</span>
-              <span className="font-mono text-xs" dir="ltr">{row.slug}</span>
+              <span className="min-w-0 break-all font-mono text-xs" dir="ltr">{row.slug}</span>
               <span className="text-muted-foreground">{row.actor_id ? row.actor_id.slice(0, 8) : t.auditUnknownActor}</span>
-              <span className="text-muted-foreground" dir="ltr">{formatDayTime(row.created_at, locale === "ar")}</span>
+              <span className="ms-auto text-muted-foreground" dir="ltr">{formatDayTime(row.created_at, locale === "ar")}</span>
             </li>)}</ul>}
     </section>
 
     <Dialog open={editing !== null} onOpenChange={(open) => { if (!open && !save.isPending) setEditing(null); }}>
-      <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="flex max-h-[85dvh] w-[calc(100vw-2rem)] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-4 pr-12">
           <DialogTitle>{editing === "new" ? t.newEntry : t.editEntry}</DialogTitle>
           <DialogDescription>{t.entryIntro}</DialogDescription>
         </DialogHeader>
-        {editing !== null && <form key={editing === "new" ? "new" : editing.id} className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate(e.currentTarget); }}>
+        {editing !== null && <form key={editing === "new" ? "new" : editing.id} className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => { e.preventDefault(); save.mutate(e.currentTarget); }}>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 py-4">
           <fieldset>
             <legend className="mb-2 font-semibold">{t.audienceLabel}</legend>
             <div className="flex flex-wrap gap-4">{zekoAudiences.map((audience) => <label key={audience} className="flex items-center gap-2 text-sm">
@@ -247,7 +248,8 @@ export function AssistantManager({ userId }: { userId: string }) {
             <label className="block">{t.sortOrder}<Input name="sort_order" type="number" min={0} max={10000} step={10} defaultValue={editing === "new" ? 100 : editing.sort_order} /></label>
             <label className="flex items-center gap-2"><Checkbox name="enabled" defaultChecked={editing === "new" ? false : editing.enabled} /><span>{t.enabledField}</span></label>
           </div>
-          <div className="flex flex-wrap justify-end gap-2">
+          </div>
+          <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3">
             <Button type="button" variant="outline" disabled={save.isPending} onClick={() => setEditing(null)}>{tr("إلغاء")}</Button>
             <Button type="submit" disabled={save.isPending}><Save className="size-4" />{t.save}</Button>
           </div>
