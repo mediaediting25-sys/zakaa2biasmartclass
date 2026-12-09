@@ -1,5 +1,6 @@
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Home, Languages, LogOut, Repeat, ShieldCheck, Users } from "lucide-react";
 import type { ReactNode } from "react";
 
@@ -9,6 +10,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { useProfile, useSession, useRole, useRoles } from "@/hooks/useSession";
 import { NotificationBell } from "@/components/NotificationBell";
+import { Input } from "@/components/ui/input";
+import { untyped } from "@/lib/center-catalog";
 import { BackButton } from "@/components/BackButton";
 import { DeleteAccountDialog } from "@/components/DeleteAccountDialog";
 import { InstallButton } from "@/components/InstallButton";
@@ -144,6 +147,64 @@ export function AppShell({
         </div>
         {children}
       </main>
+      <MustChangePassword />
+    </div>
+  );
+}
+
+/**
+ * An admin answers a lost password with a one-time temporary password, so the account carries
+ * must_change_password until its owner picks his own. Nothing else opens while it is set.
+ */
+function MustChangePassword() {
+  const { user } = useSession();
+  const { locale } = useI18n();
+  const ar = locale === "ar";
+  const [next, setNext] = useState("");
+  const [again, setAgain] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [problem, setProblem] = useState("");
+
+  const flag = useQuery({
+    queryKey: ["must-change-password", user?.id],
+    enabled: !!user && !done,
+    queryFn: async () => {
+      const { data, error } = await untyped.from("profiles").select("must_change_password").eq("id", user?.id).maybeSingle();
+      if (error) return false;
+      return data?.must_change_password === true;
+    },
+  });
+
+  if (!user || done || flag.data !== true) return null;
+
+  async function save() {
+    if (next.length < 6) return setProblem(ar ? "كلمة المرور 6 حروف على الأقل" : "At least 6 characters");
+    if (next !== again) return setProblem(ar ? "الكلمتين مش زي بعض" : "The two passwords differ");
+    setBusy(true);
+    setProblem("");
+    const { error } = await supabase.auth.updateUser({ password: next });
+    if (error) {
+      setBusy(false);
+      return setProblem(ar ? "تعذّر تغيير كلمة المرور" : "Could not change the password");
+    }
+    await untyped.from("profiles").update({ must_change_password: false }).eq("id", user?.id);
+    setBusy(false);
+    setDone(true);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-background/90 p-4">
+      <div className="surface w-full max-w-sm space-y-3 p-6">
+        <h2 className="font-display text-lg font-bold">{ar ? "اختار كلمة مرور جديدة" : "Choose a new password"}</h2>
+        <p className="text-sm text-muted-foreground">
+          {ar ? "دخلت بكود استعادة مؤقت. لازم تحدد كلمة مرور خاصة بيك قبل ما تكمل." : "You signed in with a temporary code. Set your own password to continue."}
+        </p>
+        <Input type="password" dir="ltr" placeholder={ar ? "كلمة المرور الجديدة" : "New password"} value={next} onChange={(e) => setNext(e.target.value)} />
+        <Input type="password" dir="ltr" placeholder={ar ? "تأكيد كلمة المرور" : "Repeat password"} value={again} onChange={(e) => setAgain(e.target.value)} />
+        {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+        <Button className="w-full" disabled={busy} onClick={() => { void save(); }}>{ar ? "حفظ" : "Save"}</Button>
+      </div>
     </div>
   );
 }
