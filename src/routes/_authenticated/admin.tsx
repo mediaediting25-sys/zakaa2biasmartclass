@@ -6,6 +6,7 @@ import { Ban, Copy, RotateCcw, ShieldCheck, Users, Search, Trash2 } from "lucide
 import { toast } from "sonner";
 
 import { AdminGroups } from "@/components/AdminGroups";
+import { AssistantManager } from "@/components/AssistantManager";
 import { AdminInvites } from "@/components/AdminInvites";
 import { AdminPeople } from "@/components/AdminPeople";
 import { AdminReports } from "@/components/AdminReports";
@@ -24,6 +25,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useSession } from "@/hooks/useSession";
 import { supabase } from "@/integrations/supabase/client";
 import { administrativePermissions, canUseAdminSection, canGrantPermission, canManageBlock, canManageRoles, managedRoles, type AdministrativePermission } from "@/lib/admin";
+import { zekoUi } from "@/lib/assistant";
 import { untyped } from "@/lib/center-catalog";
 import { deleteAccount, setAccountBlocked } from "@/lib/admin.functions";
 import { useI18n } from "@/lib/i18n";
@@ -47,12 +49,14 @@ export const Route = createFileRoute("/_authenticated/admin")({
 });
 
 function AdminPage() {
-  const { tr } = useI18n();
+  const { tr, locale } = useI18n();
+  const zeko = zekoUi[locale];
   const { user } = useSession();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [tab, setTab] = useState("overview");
+  const [settingsTab, setSettingsTab] = useState<"texts" | "zeko">("texts");
   const [roleEditor, setRoleEditor] = useState<string | null>(null);
   const [toDelete, setToDelete] = useState<AdminAccountRow | null>(null);
   const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
@@ -276,7 +280,13 @@ function AdminPage() {
     {ready && user && visibleSections.includes("pricing") && <div className={activeTab === "pricing" ? "" : "hidden"}><PlatformEditors sections={["pricing"]} userId={user.id} /></div>}
     {ready && user && visibleSections.includes("subscriptions") && <div className={activeTab === "subscriptions" ? "" : "hidden"}><SubscriptionManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("news") && <div className={activeTab === "news" ? "" : "hidden"}><PlatformEditors sections={["news"]} userId={user.id} /></div>}
-    {ready && user && visibleSections.includes("settings") && <div className={activeTab === "settings" ? "" : "hidden"}><PlatformEditors sections={["settings"]} userId={user.id} /></div>}
+    {ready && user && visibleSections.includes("settings") && <div className={activeTab === "settings" ? "" : "hidden"}>
+      <div role="tablist" aria-label={tr("إدارة النصوص والإعدادات")} className="mb-6 flex flex-nowrap gap-2 overflow-x-auto border-b border-border">
+        {([["texts", zeko.siteTextsTab], ["zeko", zeko.settingsTab]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={settingsTab === id} onClick={() => setSettingsTab(id)} className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-2.5 text-sm font-bold transition-colors " + (settingsTab === id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}
+      </div>
+      <div className={settingsTab === "texts" ? "" : "hidden"}><PlatformEditors sections={["settings"]} userId={user.id} /></div>
+      <div className={settingsTab === "zeko" ? "" : "hidden"}><AssistantManager userId={user.id} /></div>
+    </div>}
     {ready && user && visibleSections.includes("subjects") && <div className={activeTab === "subjects" ? "" : "hidden"}><SubjectManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("centers") && <div className={activeTab === "centers" ? "" : "hidden"}><CenterManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("messages") && <div className={activeTab === "messages" ? "" : "hidden"}><MessagesManager userId={user.id} /></div>}
