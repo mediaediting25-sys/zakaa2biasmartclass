@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { Eye, EyeOff, GraduationCap } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +11,9 @@ import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { homeForRole, type AppRole } from "@/hooks/useSession";
+import { untyped } from "@/lib/center-catalog";
+import { codeErrorMessage, formatCode, isValidPhone, loginEmail, normalizeCode, normalizePhone } from "@/lib/invite-codes";
+import { registerWithCode } from "@/lib/invite-codes.functions";
 import { useI18n } from "@/lib/i18n";
 import { ThemeToggle } from "@/components/ThemeToggle";
 
@@ -21,11 +25,11 @@ export const Route = createFileRoute("/auth")({
     meta: [
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://zakaa2biasmartclass.lovable.app/auth" },
-      { name: "twitter:card", content: "summary_large_image" },
+      { property: "twitter:card", content: "summary_large_image" },
       { title: "تسجيل الدخول — ذكاؤبيا سمارت كلاس | Sign in to Zakaa2obia Smart class" },
       {
         name: "description",
-        content: "سجّل الدخول أو أنشئ حسابًا كمعلم أو طالب أو ولي أمر لمتابعة المنهج والتقدم.",
+        content: "سجّل الدخول برقم الموبايل أو الإيميل، أو أنشئ حسابًا بكود الدعوة من معلمك أو من إدارة المنصة.",
       },
       { property: "og:title", content: "تسجيل الدخول — ذكاؤبيا سمارت كلاس" },
       {
@@ -38,8 +42,6 @@ export const Route = createFileRoute("/auth")({
   component: AuthPage,
 });
 
-const ROLES: AppRole[] = ["teacher", "student", "parent"];
-
 async function resolveRoleAndGo(userId: string, go: (path: string) => void) {
   const { data: blocked } = await supabase.rpc("is_account_blocked");
   if (blocked) return go("/blocked");
@@ -51,6 +53,14 @@ async function resolveRoleAndGo(userId: string, go: (path: string) => void) {
   go(homeForRole(priority.find((r) => roles.includes(r)) ?? "student"));
 }
 
+function registerError(err: unknown, ar: boolean): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (/phone_taken/i.test(raw)) return ar ? "الرقم ده متسجل قبل كده. سجّل الدخول، أو اطلب استعادة كلمة المرور." : "This phone is already registered.";
+  if (/too_many_attempts/i.test(raw)) return ar ? "محاولات كتير غلط. استنى ربع ساعة وجرب تاني." : "Too many attempts. Try again in 15 minutes.";
+  if (/create_failed/i.test(raw)) return ar ? "تعذّر إنشاء الحساب. جرب تاني." : "Could not create the account.";
+  return codeErrorMessage(raw);
+}
+
 function AuthPage() {
   const { t, locale, toggleLocale, message } = useI18n();
   const ar = locale === "ar";
@@ -59,12 +69,16 @@ function AuthPage() {
 
   const mode = requestedMode ?? "signin";
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [fullName, setFullName] = useState("");
-  const [role, setRole] = useState<AppRole>("teacher");
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetPhone, setResetPhone] = useState("");
+  const [resetSent, setResetSent] = useState(false);
+  const register = useServerFn(registerWithCode);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -81,32 +95,41 @@ function AuthPage() {
     setBusy(true);
     try {
       if (mode === "signup") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            emailRedirectTo: window.location.origin,
-            data: { full_name: fullName, role, ui_locale: locale },
-          },
+        if (!isValidPhone(phone)) throw new Error("invalid phone");
+        const created = await register({
+          data: { fullName, phone: normalizePhone(phone), password, code: normalizeCode(code) },
         });
-        if (error) throw error;
-        if (!data.session) {
-          setSent(true);
-          return;
-        }
-        await resolveRoleAndGo(data.session.user.id, (path) =>
-          navigate({ to: path, replace: true }),
-        );
+        const { data, error } = await supabase.auth.signInWithPassword({ email: created.email, password });
+        if (error || !data.session) throw error ?? new Error("signin failed");
+        toast.success(ar ? "تم إنشاء حسابك" : "Account created");
+        await resolveRoleAndGo(data.session.user.id, (path) => navigate({ to: path, replace: true }));
       } else {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(email), password });
         if (error) throw error;
         await resolveRoleAndGo(data.user.id, (path) => navigate({ to: path, replace: true }));
       }
     } catch (err) {
-      toast.error(err instanceof Error ? message(err.message) : ar ? "تعذّر إكمال العملية" : "Failed");
+      const raw = err instanceof Error ? err.message : "";
+      if (mode === "signup") toast.error(registerError(err, ar));
+      else if (/invalid phone|invalid login|Invalid/i.test(raw)) toast.error(ar ? "الرقم أو كلمة المرور غلط" : "Wrong phone or password");
+      else toast.error(err instanceof Error ? message(raw) : ar ? "تعذّر إكمال العملية" : "Failed");
     } finally {
       setBusy(false);
     }
+  }
+
+  async function fileReset(e: React.FormEvent) {
+    e.preventDefault();
+    if (!isValidPhone(resetPhone)) {
+      toast.error(ar ? "اكتب رقم موبايل صحيح" : "Enter a valid phone");
+      return;
+    }
+    const { error } = await untyped.rpc("file_reset_request", { _phone: normalizePhone(resetPhone) });
+    if (error) {
+      toast.error(ar ? "تعذّر إرسال الطلب. جرب تاني." : "Could not send the request");
+      return;
+    }
+    setResetSent(true);
   }
 
   async function onGoogle() {
@@ -150,111 +173,141 @@ function AuthPage() {
           <h1 className="font-display text-2xl font-bold">
             {mode === "signin" ? t("auth.signInTitle") : t("auth.signUpTitle")}
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">{t("app.tagline")}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {mode === "signin"
+              ? (ar ? "ادخل برقم الموبايل أو الإيميل." : "Sign in with your phone number or email.")
+              : (ar ? "التسجيل بكود الدعوة فقط. الكود بيجي من معلمك، أو من ابنك لو ولي أمر، أو من إدارة المنصة لو معلم." : "Signup is by invite code only.")}
+          </p>
 
-          {sent ? (
-            <p className="mt-6 rounded-xl bg-secondary p-4 text-sm text-secondary-foreground">
-              {t("auth.checkEmail")}
-            </p>
-          ) : (
-            <>
-              <form onSubmit={onSubmit} className="mt-6 space-y-4">
-                {mode === "signup" && (
-                  <>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="fullName">{t("auth.fullName")}</Label>
-                      <Input
-                        id="fullName"
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>{t("auth.role")}</Label>
-                      <div className="grid grid-cols-3 gap-2">
-                        {ROLES.map((r) => (
-                          <Button
-                            key={r}
-                            type="button"
-                            variant={role === r ? "default" : "outline"}
-                            onClick={() => setRole(r)}
-                          >
-                            {t(`role.${r}` as const)}
-                          </Button>
-                        ))}
-                      </div>
-                    </div>
-                  </>
-                )}
-
+          <form onSubmit={onSubmit} className="mt-6 space-y-4">
+            {mode === "signup" && (
+              <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="email">{t("auth.email")}</Label>
+                  <Label htmlFor="fullName">{t("auth.fullName")}</Label>
+                  <Input id="fullName" value={fullName} onChange={(e) => setFullName(e.target.value)} required />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="phone">{ar ? "رقم الموبايل" : "Phone number"}</Label>
                   <Input
-                    id="email"
-                    type="email"
+                    id="phone"
+                    type="tel"
                     dir="ltr"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    inputMode="tel"
+                    placeholder="01xxxxxxxxx"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
                     required
                   />
+                  <p className="text-xs text-muted-foreground">
+                    {ar ? "لازم الرقم ده يكون عليه واتساب، عليه هيوصلك كود الاستعادة لو نسيت كلمة المرور." : "This number must have WhatsApp."}
+                  </p>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="password">{t("auth.password")}</Label>
-                  <div className="relative">
-                    <Input
-                      id="password"
-                      type={showPassword ? "text" : "password"}
-                      dir="ltr"
-                      className="pr-10"
-                      minLength={6}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPassword((v) => !v)}
-                      aria-label={showPassword ? (ar ? "إخفاء كلمة المرور" : "Hide password") : (ar ? "إظهار كلمة المرور" : "Show password")}
-                      aria-pressed={showPassword}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                </div>
+              </>
+            )}
 
-                <Button type="submit" className="w-full" disabled={busy}>
-                  {mode === "signin" ? t("auth.signIn") : t("auth.signUp")}
-                </Button>
-              </form>
-
-              <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
-                <span className="h-px flex-1 bg-border" />
-                {t("auth.or")}
-                <span className="h-px flex-1 bg-border" />
+            {mode === "signin" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="email">{ar ? "رقم الموبايل أو الإيميل" : "Phone or email"}</Label>
+                <Input
+                  id="email"
+                  type="text"
+                  dir="ltr"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
               </div>
+            )}
 
-              <Button
-                type="button"
-                variant="outline"
-                className="w-full"
-                onClick={onGoogle}
-                disabled={busy}
-              >
-                {t("auth.google")}
-              </Button>
+            <div className="space-y-1.5">
+              <Label htmlFor="password">{t("auth.password")}</Label>
+              <div className="relative">
+                <Input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  dir="ltr"
+                  className="pr-10"
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? (ar ? "إخفاء كلمة المرور" : "Hide password") : (ar ? "إظهار كلمة المرور" : "Show password")}
+                  aria-pressed={showPassword}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
 
-              <Button
-                type="button"
-                variant="link"
-                className="mt-5 h-auto w-full whitespace-normal text-sm"
-                onClick={() => navigate({ to: "/auth", search: { mode: mode === "signin" ? "signup" : "signin" } })}
-              >
-                {mode === "signin" ? t("auth.toSignUp") : t("auth.toSignIn")}
-              </Button>
-            </>
+            {mode === "signup" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="code">{ar ? "كود الدعوة" : "Invite code"}</Label>
+                <Input
+                  id="code"
+                  dir="ltr"
+                  className="font-mono text-lg tracking-widest"
+                  placeholder="XXXXX-XXXXX"
+                  maxLength={12}
+                  value={formatCode(code)}
+                  onChange={(e) => setCode(normalizeCode(e.target.value))}
+                  required
+                />
+                <p className="text-xs text-muted-foreground">
+                  {ar ? "الكود بيتستخدم مرة واحدة بس وبيبقى مربوط بحسابك." : "The code works once and belongs to this account."}
+                </p>
+              </div>
+            )}
+
+            <Button type="submit" className="w-full" disabled={busy}>
+              {mode === "signin" ? t("auth.signIn") : t("auth.signUp")}
+            </Button>
+          </form>
+
+          {mode === "signin" && (
+            <div className="mt-4">
+              {!resetOpen ? (
+                <button type="button" className="text-sm text-primary underline" onClick={() => setResetOpen(true)}>
+                  {ar ? "نسيت كلمة المرور؟" : "Forgot your password?"}
+                </button>
+              ) : resetSent ? (
+                <p className="rounded-xl bg-secondary p-3 text-sm text-secondary-foreground">
+                  {ar ? "تم إرسال الطلب للإدارة. هيوصلك كود استعادة على واتساب على الرقم اللي كتبته." : "The admin has your request."}
+                </p>
+              ) : (
+                <form onSubmit={fileReset} className="space-y-2 rounded-xl border border-border p-3">
+                  <p className="text-sm">{ar ? "اكتب رقم الموبايل اللي سجلت بيه، والإدارة هتبعتلك كود استعادة على واتساب." : "Enter your registered phone."}</p>
+                  <div className="flex gap-2">
+                    <Input dir="ltr" inputMode="tel" placeholder="01xxxxxxxxx" value={resetPhone} onChange={(e) => setResetPhone(e.target.value)} />
+                    <Button type="submit" variant="outline">{ar ? "أرسل" : "Send"}</Button>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
+
+          <div className="my-5 flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            {t("auth.or")}
+            <span className="h-px flex-1 bg-border" />
+          </div>
+
+          <Button type="button" variant="outline" className="w-full" onClick={onGoogle} disabled={busy}>
+            {t("auth.google")}
+          </Button>
+
+          <Button
+            type="button"
+            variant="link"
+            className="mt-5 h-auto w-full whitespace-normal text-sm"
+            onClick={() => navigate({ to: "/auth", search: { mode: mode === "signin" ? "signup" : "signin" } })}
+          >
+            {mode === "signin" ? t("auth.toSignUp") : t("auth.toSignIn")}
+          </Button>
         </div>
       </div>
     </div>
