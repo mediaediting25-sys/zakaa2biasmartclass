@@ -63,7 +63,7 @@ async function viewerFor(m: Material): Promise<Viewer | null> {
     return { kind: "frame", src: e.src, external: m.link_url, ...(e.known ? {} : { note: "link" }) };
   }
   if (!m.storage_path) return null;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 3600);
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 600);
   if (error) { toast.error(error.message); return null; }
   const url = data.signedUrl;
   const name = (m.file_name ?? m.storage_path).toLowerCase();
@@ -191,6 +191,8 @@ export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
       let storage_path: string | null = null;
       if (file) {
         storage_path = `${courseId}/${id}/${file.name.replace(/[^\w.\-]+/g, "_")}`;
+        // The database refuses a path outside this course's own folder; check here first for a clear error.
+        if (!storage_path.startsWith(`${courseId}/`)) throw new Error(tr("مسار الملف لازم يكون داخل مجلد المقرر"));
         const up = await supabase.storage.from(BUCKET).upload(storage_path, file, { contentType: file.type || "application/octet-stream" });
         if (up.error) throw up.error;
       }
