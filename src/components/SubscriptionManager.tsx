@@ -7,7 +7,7 @@ import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/date-format";
 import { PLANS } from "@/lib/plans";
 import { accessStatus, teacherAccessStatus, subscriptionEnd } from "@/lib/subscriptions";
-import { aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
+import { aiCaps, aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
 import { TEACHER_ACCESS_EXPIRED } from "@/lib/teacher-access";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -121,6 +121,18 @@ export function TeacherSubscription({ userId }: { userId: string }) {
   if (data.isError) return <p role="alert" className="text-destructive">{tr("تعذر تحميل الاشتراكات")}</p>;
   const status = teacherAccessStatus(data.data.periods, data.data.createdAt);
   const allowance = aiPdfAllowance(status.period?.plan_id);
+  // نفس الأرقام اللي على كارت الباقة: مصدرها واحد (AI_CAPS) فمستحيل يختلفوا.
+  const caps = aiCaps(status.period?.plan_id);
+  const fullBooks = caps ? Math.floor(caps.books / 3) : 0;
+  const filesLine = !caps
+    ? ""
+    : locale === "ar"
+      ? fullBooks >= 1
+        ? `${caps.books} ملف بالذكاء الاصطناعي (بحد أقصى ${fullBooks} كتب كاملة)`
+        : `${caps.books} ملف بالذكاء الاصطناعي`
+      : fullBooks >= 1
+        ? `${caps.books} AI files (up to ${fullBooks} full books)`
+        : `${caps.books} AI files`;
   const pending = data.data.requests.some(r => r.status === "pending");
   const labels = { active: tr("مدة سارية"), expired: tr("انتهت المدة"), upcoming: tr("مدة قادمة"), unset: tr("لم تُحدد مدة بعد") };
   return <section aria-label={tr("اشتراكي")} className="mb-8 border-b border-border pb-6">
@@ -136,6 +148,17 @@ export function TeacherSubscription({ userId }: { userId: string }) {
             ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used} من ${allowance}`
             : `AI analysis files this month: ${usage.data.used} of ${allowance}`}
       </p>
+    )}
+    {caps && (
+      <div className="mt-3 max-w-md rounded-lg border border-border p-3 text-sm">
+        <p className="font-medium">{locale === "ar" ? "حدود باقتك الشهرية" : "Your monthly limits"}</p>
+        <ul className="mt-1 space-y-1 text-muted-foreground">
+          <li>{filesLine}</li>
+          <li>{locale === "ar" ? `${caps.quizzes} طقم أسئلة شهريًا` : `${caps.quizzes} quiz sets a month`}</li>
+          <li>{locale === "ar" ? `${caps.presentations} عروض شهريًا` : `${caps.presentations} presentations a month`}</li>
+          <li>{locale === "ar" ? "رصيد إضافي متاح في أي وقت لو احتجت أكتر" : "Extra credit is available any time you need it"}</li>
+        </ul>
+      </div>
     )}
     {!data.data.active && <p role="alert" className="mt-3 text-destructive">{tr(TEACHER_ACCESS_EXPIRED)}</p>}
     {status.period && <p className="mt-2 text-sm">{PLANS.find(p => p.id === status.period?.plan_id)?.[locale].name} · {tr("نهاية المدة")}: <span dir="ltr">{formatDay(status.period.ends_at, locale === "ar")}</span></p>}
