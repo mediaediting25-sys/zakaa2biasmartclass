@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
-import { administrativePermissions, canManageBlock, canManageRoles, canUseAdminSection } from "./admin";
-it("gives general administration access to all thirteen sections", () => {
-  expect(administrativePermissions).toHaveLength(13);
+import { administrativePermissions, canGrantPermission, canManageBlock, canManageRoles, canUseAdminSection } from "./admin";
+it("gives general administration access to all fourteen sections", () => {
+  expect(administrativePermissions).toHaveLength(14);
   for (const permission of administrativePermissions) expect(canUseAdminSection(false, ["general_admin"], permission)).toBe(true);
 });
 it("general administrators still cannot change or block other administrators", () => {
@@ -58,4 +58,20 @@ it("grants centers separately and removes access when the grant is revoked", () 
   expect(canUseAdminSection(false, ["centers"], "subjects")).toBe(false);
   expect(canUseAdminSection(false, ["subjects"], "centers")).toBe(false);
   expect(canUseAdminSection(false, [], "centers")).toBe(false);
+});
+
+it("lets a general admin add the admin role but never remove one", () => {
+  expect(canManageRoles(false, { is_owner: false, roles: ["student"] }, "admin", true)).toBe(true);
+  expect(canManageRoles(false, { is_owner: false, roles: ["admin"] }, "admin", true)).toBe(false);
+  expect(canManageRoles(false, { is_owner: false, roles: ["student"] }, "admin")).toBe(false);
+  expect(canManageRoles(false, { is_owner: true, roles: ["student"] }, "admin", true)).toBe(false);
+});
+it("hands out only the sections the actor holds, and never general administration", () => {
+  expect(canGrantPermission(true, [], "general_admin")).toBe(true);
+  expect(canGrantPermission(false, [], "general_admin")).toBe(false);
+  expect(canGrantPermission(false, ["invites"], "general_admin")).toBe(false);
+  expect(canGrantPermission(false, ["general_admin"], "pricing")).toBe(true);
+  expect(canGrantPermission(false, ["invites"], "pricing")).toBe(false);
+  expect(canGrantPermission(false, ["invites"], "invites")).toBe(true);
+  expect(canGrantPermission(false, [], "invites")).toBe(false);
 });
