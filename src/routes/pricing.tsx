@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { BadgeCheck } from "lucide-react";
 import { useState } from "react";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { PLANS } from "@/lib/plans";
+import { PLANS, COMING_SOON_PLANS } from "@/lib/plans";
 import { publicPlatformOptions, annualPrice } from "@/lib/platform";
 
 import { SiteHeader } from "@/components/SiteHeader";
@@ -19,9 +19,9 @@ export const Route = createFileRoute("/pricing")({
       { name: "twitter:card", content: "summary_large_image" },
       { title: "الباقات والأسعار — ذكاؤبيا سمارت كلاس | Pricing — Zakaa2obia Smart class" },
       {
-        name: "description",
+        property: "description",
         content:
-          "باقات مناسبة للمعلم والسنتر في مصر والخليج: ابدأ مجانًا، واشترك في الباقة التي تناسب عدد طلابك وملفات الذكاء الاصطناعي.",
+          "باقات مناسبة للمعلم في مصر والخليج: ابدأ مجانًا، واشترك في الباقة التي تناسب عدد طلابك وملفات الذكاء الاصطناعي. باقات السناتر قريبًا.",
       },
       { property: "og:title", content: "الباقات والأسعار — ذكاؤبيا سمارت كلاس" },
       {
@@ -34,20 +34,24 @@ export const Route = createFileRoute("/pricing")({
   component: PricingPage,
 });
 
-type Currency = "egp" | "sar" | "usd";
+type Currency = "egp" | "sar" | "aed" | "usd";
 
 const CURRENCIES: { id: Currency; ar: string; en: string }[] = [
   { id: "egp", ar: "ج.م", en: "EGP" },
   { id: "sar", ar: "ر.س", en: "SAR" },
+  { id: "aed", ar: "د.إ", en: "AED" },
   { id: "usd", ar: "دولار", en: "USD" },
 ];
 
-
+// الرصيد الإضافي: نفس عدد الملفات في كل عملة (4 ملفات)، والسعر متدرج مع أسعار الباقات.
 const ADDONS = {
-  egp: { ar: "50 ج.م = 5 مذكرات إضافية", en: "EGP 50 = 5 extra uploads" },
-  sar: { ar: "25 ر.س = 10 مذكرات إضافية", en: "SAR 25 = 10 extra uploads" },
-  usd: { ar: "$7 = 10 مذكرات إضافية", en: "$7 = 10 extra uploads" },
+  egp: { ar: "100 ج.م = 4 ملفات إضافية", en: "EGP 100 = 4 extra files" },
+  sar: { ar: "8 ر.س = 4 ملفات إضافية", en: "SAR 8 = 4 extra files" },
+  aed: { ar: "8 د.إ = 4 ملفات إضافية", en: "AED 8 = 4 extra files" },
+  usd: { ar: "8 دولار = 4 ملفات إضافية", en: "$8 = 4 extra files" },
 } as const;
+
+const ALL_CARDS = [...PLANS, ...COMING_SOON_PLANS];
 
 function PricingPage() {
   const { locale } = useI18n();
@@ -83,10 +87,10 @@ function PricingPage() {
                 type="button"
                 onClick={() => setPeriod(p)}
                 className={
-                  "h-auto min-h-9 rounded-full px-4 py-2 text-sm font-semibold leading-6 transition-colors " +
+                  "rounded-full px-4 py-1.5 text-sm font-medium transition-colors " +
                   (period === p
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground")
+                    : "bg-transparent text-foreground hover:bg-muted")
                 }
               >
                 {p === "monthly" ? (ar ? "شهري" : "Monthly") : ar ? "سنوي — وفّر شهرين" : "Yearly — 2 months free"}
@@ -100,10 +104,10 @@ function PricingPage() {
                 type="button"
                 onClick={() => setCurrency(c.id)}
                 className={
-                  "h-auto min-h-9 rounded-full px-4 py-2 text-sm font-semibold leading-6 transition-colors " +
+                  "rounded-full px-4 py-1.5 text-sm font-medium transition-colors " +
                   (currency === c.id
                     ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground")
+                    : "bg-transparent text-foreground hover:bg-muted")
                 }
               >
                 {c[ar ? "ar" : "en"]}
@@ -112,37 +116,61 @@ function PricingPage() {
           </div>
         </div>
 
-        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {PLANS.map((plan) => {
+        <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {ALL_CARDS.map((plan) => {
             const override = data.plans.find(p => p.id === plan.id);
-            const monthly = override?.[`price_${currency}`] ?? plan.price[currency];
+            // الدرهم مش متخزن لوحده بعد: بياخد نفس رقم الريال، فتعديل واحد في «إدارة الأسعار» بيحرك الاتنين.
+            const stored = !override
+              ? undefined
+              : currency === "egp"
+                ? override.price_egp
+                : currency === "usd"
+                  ? override.price_usd
+                  : override.price_sar;
+            const fallback =
+              currency === "egp" ? plan.price.egp
+                : currency === "usd" ? plan.price.usd
+                  : currency === "sar" ? plan.price.sar
+                    : plan.price.aed;
+            const monthly = stored ?? fallback;
             const price = period === "yearly" ? annualPrice(monthly) : monthly;
             const name = (ar ? override?.name_ar : override?.name_en) || plan[ar ? "ar" : "en"].name;
+            const blurb = plan[ar ? "ar" : "en"].blurb;
             const features = override ? (ar ? override.features_ar : override.features_en) : plan[ar ? "ar" : "en"].features;
             return (
               <article
                 key={plan.id}
                 className={
                   "relative flex flex-col p-6 " +
-                  (plan.popular ? "surface ring-2 ring-primary" : "surface")
+                  (plan.popular ? "surface ring-2 ring-primary" : plan.comingSoon ? "surface border-dashed" : "surface")
                 }
               >
-                {plan.popular && (
+                {plan.comingSoon ? (
+                  <span className="absolute -top-3 start-6 rounded-full border border-border bg-card px-3 py-0.5 text-xs font-semibold text-muted-foreground">
+                    {ar ? "قريبًا" : "Coming soon"}
+                  </span>
+                ) : plan.popular ? (
                   <span className="absolute -top-3 start-6 rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground">
                     {ar ? "الأكثر اختيارًا" : "Most popular"}
                   </span>
-                )}
+                ) : null}
                 <span className="grid size-10 place-items-center rounded-xl bg-secondary text-secondary-foreground">
                   <plan.icon className="size-5" />
                 </span>
                 <h2 className="mt-4 font-display text-lg font-bold">{name}</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{plan[ar ? "ar" : "en"].blurb}</p>
-                <p className="mt-4 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5" dir="ltr">
-                  <span className="font-display text-3xl font-extrabold">{price}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {symbol} / {period === "yearly" ? (ar ? "سنة" : "year") : ar ? "شهر" : "month"}
-                  </span>
-                </p>
+                <p className="mt-1 text-sm text-muted-foreground">{blurb}</p>
+                {plan.comingSoon ? (
+                  <p className="mt-4 font-display text-2xl font-extrabold text-muted-foreground">
+                    {ar ? "قريبًا" : "Coming soon"}
+                  </p>
+                ) : (
+                  <p className="mt-4 flex items-baseline gap-1" dir="ltr">
+                    <span className="font-display text-3xl font-extrabold">{price}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {symbol} / {period === "yearly" ? (ar ? "سنة" : "year") : ar ? "شهر" : "month"}
+                    </span>
+                  </p>
+                )}
                 <ul className="mt-5 flex-1 space-y-2.5 text-sm">
                   {features.map((f) => (
                     <li key={f} className="flex items-start gap-2">
@@ -151,9 +179,23 @@ function PricingPage() {
                     </li>
                   ))}
                 </ul>
-                {plan.id === "starter" ? <Button asChild className="mt-6 h-auto min-h-11 w-full py-2.5 text-[15px] font-bold leading-6" variant="outline">
-                  <Link to="/auth" search={{ mode: "signup" }}>{plan[ar ? "ar" : "en"].cta}</Link>
-                </Button> : <Button className="mt-6 h-auto min-h-11 w-full py-2.5 text-[15px] font-bold leading-6" variant={plan.popular ? "default" : "outline"} onClick={() => setSelectedPlan({ name, amount: `${price} ${symbol}`, cycle: period })}>{plan[ar ? "ar" : "en"].cta}</Button>}
+                {plan.comingSoon ? (
+                  <p className="mt-6 rounded-md border border-border px-3 py-2 text-center text-sm text-muted-foreground">
+                    {ar ? "الاشتراك هيفتح قريبًا" : "Subscriptions open soon"}
+                  </p>
+                ) : plan.id === "starter" ? (
+                  <Button asChild className="mt-6 w-full" variant="outline">
+                    <Link to="/auth" search={{ mode: "signup" }}>{plan[ar ? "ar" : "en"].cta}</Link>
+                  </Button>
+                ) : (
+                  <Button
+                    className="mt-6 w-full"
+                    variant={plan.popular ? "default" : "outline"}
+                    onClick={() => setSelectedPlan({ name, amount: `${price} ${symbol}`, cycle: period })}
+                  >
+                    {plan[ar ? "ar" : "en"].cta}
+                  </Button>
+                )}
               </article>
             );
           })}
@@ -175,7 +217,7 @@ function PricingPage() {
         </section>
 
         <div className="mt-10 text-center">
-          <Button asChild size="lg" className="h-auto min-h-11 px-8 py-2.5 text-[15px] font-bold leading-6">
+          <Button asChild size="lg">
             <Link to="/auth" search={{ mode: "signup" }}>{ar ? "ابدأ الآن مجانًا" : "Get started free"}</Link>
           </Button>
         </div>
