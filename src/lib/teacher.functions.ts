@@ -5,6 +5,7 @@ import { requireLiveAccount } from "@/lib/live-account-middleware";
 import { questionIssues } from "./lesson-tools";
 import { assessmentOptions, batchReadyForPublication, buildActivityTitle, distributeQuestionCount, canDeleteQuestion, canDeleteActivity, isRepeatedQuestion } from "./assessment";
 import { requireTeacherAccess } from "./teacher-access";
+import { fileUnits, quizUnits, parseAiLimit } from "./ai-limit";
 
 async function assertTeacher(supabase: any, courseId: string) {
   const { data, error } = await supabase.rpc("is_course_teacher", { _course_id: courseId });
@@ -51,6 +52,8 @@ export const processDocument = createServerFn({ method: "POST" })
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
+    const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
+    let eventId: string | null = null;
     const { data: job } = await supabaseAdmin
       .from("ai_jobs")
       .insert({
@@ -65,21 +68,54 @@ export const processDocument = createServerFn({ method: "POST" })
       .single();
     await supabaseAdmin.from("documents").update({ processing_status: "processing", processing_error: null }).eq("id", doc.id);
     try {
-      const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc);
+      // The units are taken once the page count is known and before any paid OCR or model call starts.
+      const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc, {
+        beforeOcr: async ({ pages: total, ocrPages }) => {
+          eventId = await reserveAi(supabaseAdmin, context.userId, "file", fileUnits(total, ocrPages), `document:${doc.id}`);
+        },
+      });
       const analysis =
         doc.category === "curriculum"
           ? await extractCurriculum(supabaseAdmin, doc, pages, data.language)
           : { units: 0, lessons: 0, warnings: [] as string[] };
+      // A curriculum run that found nothing gives the units back.
+      if (doc.category === "curriculum" && analysis.units === 0) await refundAi(supabaseAdmin, eventId);
       const result = { ...analysis, warnings: [...ocrWarnings, ...analysis.warnings] };
       await supabaseAdmin.from("documents").update({ processing_status: "processed" }).eq("id", doc.id);
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "succeeded", result, finished_at: new Date().toISOString() }).eq("id", job.id);
       return result;
     } catch (e) {
-      const msg = plainError(e instanceof Error ? e.message : String(e));
+      await refundAi(supabaseAdmin, eventId);
+      const raw = e instanceof Error ? e.message : String(e);
+      if (parseAiLimit(raw).info) {
+        // Out of allowance: nothing ran, so the file goes back to how it was and can be analysed after a top-up.
+        await supabaseAdmin.from("documents").update({ processing_status: doc.processing_status, processing_error: null }).eq("id", doc.id);
+        if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: parseAiLimit(raw).text, finished_at: new Date().toISOString() }).eq("id", job.id);
+        throw new Error(raw);
+      }
+      const msg = plainError(raw);
       await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: msg, finished_at: new Date().toISOString() }).eq("id", job.id);
       throw new Error(msg);
     }
+  });
+
+/** Before a file is analysed: how many units it will take and what the teacher has left. Costs nothing. */
+export const quoteDocument = createServerFn({ method: "POST" })
+  .middleware([requireLiveAccount])
+  .inputValidator((d: unknown) => z.object({ documentId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: doc, error } = await context.supabase.from("documents").select("id, course_id, storage_path").eq("id", data.documentId).maybeSingle();
+    if (error || !doc) throw new Error("المستند غير موجود — document not found");
+    await assertTeacher(context.supabase, doc.course_id);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { inspectDocument } = await import("@/server/ai/pipelines.server");
+    const info = await inspectDocument(supabaseAdmin, doc);
+    const units = fileUnits(info.pages, info.ocrPages);
+    const { data: q } = await (supabaseAdmin as any).rpc("ai_quota_state", { _teacher: context.userId });
+    const exempt = q?.exempt === true;
+    const planLeft = exempt ? units : Math.max(0, (q?.caps?.file ?? 0) - (q?.used?.file ?? 0));
+    return { pages: info.pages, ocrPages: info.ocrPages, units, planLeft, credits: (q?.credits ?? 0) as number, exempt, drawsCredit: !exempt && units > planLeft };
   });
 
 export const generateQuestions = createServerFn({ method: "POST" })
@@ -93,7 +129,9 @@ export const generateQuestions = createServerFn({ method: "POST" })
     await assertTeacher(context.supabase, lesson.course_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { generateLessonQuestions } = await import("@/server/ai/pipelines.server");
-    return generateLessonQuestions(supabaseAdmin, data.lessonId, data);
+    const { withAiReservation } = await import("@/server/ai-quota.server");
+    return withAiReservation(supabaseAdmin, context.userId, "quiz", quizUnits(data.count, data.language), `lesson:${data.lessonId}`,
+      () => generateLessonQuestions(supabaseAdmin, data.lessonId, data), (r) => r.created > 0);
   });
 
 export const deleteQuestion = createServerFn({ method: "POST" })
@@ -146,7 +184,9 @@ export const generateHomework = createServerFn({ method: "POST" })
     await assertTeacher(context.supabase, lesson.course_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { generateLessonQuestions } = await import("@/server/ai/pipelines.server");
-    return generateLessonQuestions(supabaseAdmin, data.lessonId, { ...data, homework: true });
+    const { withAiReservation } = await import("@/server/ai-quota.server");
+    return withAiReservation(supabaseAdmin, context.userId, "quiz", quizUnits(data.count, data.language), `lesson:${data.lessonId}`,
+      () => generateLessonQuestions(supabaseAdmin, data.lessonId, { ...data, homework: true }), (r) => r.created > 0);
   });
 
 /**
@@ -187,6 +227,8 @@ export const generateExamStyleQuestions = createServerFn({ method: "POST" })
       .slice(0, 60_000);
     if (!examText) throw new Error("ملفات الامتحانات بلا نص قابل للقراءة.");
 
+    const { withAiReservation } = await import("@/server/ai-quota.server");
+    return withAiReservation(supabaseAdmin, context.userId, "quiz", quizUnits(data.count, data.language), `lesson:${data.lessonId}`, async () => {
     const { getProvider } = await import("@/server/ai/gateway.server");
     const patterns = await getProvider().generateJson<{ patterns: string }>({
       schemaName: "exam_patterns",
@@ -207,6 +249,7 @@ export const generateExamStyleQuestions = createServerFn({ method: "POST" })
       ...data,
       examPatterns: patterns.patterns,
     });
+    }, (r) => r.created > 0);
   });
 
 /** Value of a stored correct answer ({value} object or raw string). */
@@ -308,12 +351,22 @@ export const generateAssessmentBatch = createServerFn({ method: "POST" })
     if (!lessons?.length) throw new Error("لا توجد دروس في الجزء المختار");
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { generateLessonQuestions } = await import("@/server/ai/pipelines.server");
+    // One reservation for the whole batch, taken before the first lesson is generated.
+    const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
+    const eventId = await reserveAi(supabaseAdmin, context.userId, "quiz", quizUnits(data.count, data.language), `course:${data.courseId}`);
     let created = 0;
     const warnings: string[] = [];
-    for (const allocation of distributeQuestionCount(data.count, lessons.map(l => l.id))) {
-      const result = await generateLessonQuestions(supabaseAdmin, allocation.lessonId, { ...data, count: allocation.count, homework: data.kind === "homework" });
-      created += result.created; warnings.push(...result.warnings);
+    try {
+      for (const allocation of distributeQuestionCount(data.count, lessons.map(l => l.id))) {
+        const result = await generateLessonQuestions(supabaseAdmin, allocation.lessonId, { ...data, count: allocation.count, homework: data.kind === "homework" });
+        created += result.created; warnings.push(...result.warnings);
+      }
+    } catch (e) {
+      // Questions already saved are kept and paid for; only a batch that produced nothing is refunded.
+      if (created === 0) await refundAi(supabaseAdmin, eventId);
+      throw e;
     }
+    if (created === 0) await refundAi(supabaseAdmin, eventId);
     return { created, warnings };
   });
 
