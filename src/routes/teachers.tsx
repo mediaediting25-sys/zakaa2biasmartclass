@@ -17,7 +17,8 @@ import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { untyped } from "@/lib/center-catalog";
 import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
-import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
+import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, studentCountText, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
+import { teacherStudentCountsOptions } from "@/lib/teacher-students";
 
 type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
@@ -98,6 +99,9 @@ function TeachersPage() {
       return (data ?? []) as Listing[];
     },
   });
+
+  // One call for every card on the page, not one per card (same wording as the home page cards).
+  const counts = useQuery(teacherStudentCountsOptions((listings.data ?? []).map((l) => l.teacher_id)));
 
   const centers = useQuery({
     queryKey: ["teacher-centers"],
@@ -254,6 +258,7 @@ function TeachersPage() {
                     <Badge key={s} variant="secondary">{subjectLabel(s, locale, catalog.data)}</Badge>
                   ))}
                 </div>
+                {counts.data && <p className="mt-2 text-xs text-muted-foreground">{studentCountText(counts.data.get(l.teacher_id), ar)}</p>}
                 {(l.teaches_online || l.teaches_in_person || l.teaches_at_center) && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {l.teaches_online && <Badge>{ar ? "أونلاين" : "Online"}</Badge>}
