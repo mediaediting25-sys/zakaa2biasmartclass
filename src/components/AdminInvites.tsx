@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Copy, KeyRound, Ticket } from "lucide-react";
+import { Copy, KeyRound, ShieldCheck, Ticket } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -10,14 +10,25 @@ import { untyped } from "@/lib/center-catalog";
 import { formatDay } from "@/lib/date-format";
 import { formatCode } from "@/lib/invite-codes";
 import { generateResetCode } from "@/lib/invite-codes.functions";
+import { administrativePermissions, canGrantPermission, type AdministrativePermission } from "@/lib/admin";
 import { PLANS } from "@/lib/plans";
 import { useI18n } from "@/lib/i18n";
 
-type TeacherCode = {
-  id: string; code: string; plan_id: string | null; plan_days: number | null; label: string | null;
+type InviteCodeRow = {
+  id: string; code: string; role: "teacher" | "admin" | "student" | "parent";
+  plan_id: string | null; plan_days: number | null; admin_permissions: string[] | null; label: string | null;
   created_at: string; expires_at: string; used_at: string | null; used_by_name: string | null;
   used_by_phone: string | null; revoked_at: string | null;
 };
+
+const SECTION_LABELS: Record<AdministrativePermission, string> = {
+  general_admin: "الإدارة العامة", users: "إدارة المستخدمين والحظر", roles: "إدارة أدوار المستخدمين",
+  invites: "أكواد الدعوة", pricing: "إدارة الأسعار والباقات", news: "إدارة الأخبار والتحديثات",
+  settings: "إدارة النصوص والإعدادات", subscriptions: "إدارة الاشتراكات والمدد المجانية",
+  subjects: "إدارة المواد الدراسية", centers: "إدارة السناتر", messages: "رسائل الإدارة",
+  groups: "المجموعات", students: "الطلاب وأولياء الأمور", reports: "التقارير",
+};
+const GRANTABLE = administrativePermissions.filter((p) => p !== "general_admin");
 type ResetRequest = {
   id: string; phone: string; status: string; note: string | null; created_at: string;
   reviewed_at: string | null; person_name: string | null; person_id: string | null; has_account: boolean;
@@ -54,7 +65,7 @@ function resetMessage(name: string | null, code: string, ar: boolean) {
     : `Hello${who}. Your Zakaa2obia Smart Class password reset code:\n${formatCode(code)}\n\nIt works once. Sign in with your phone number and put this code in the password field; you will be asked to set a new password.`;
 }
 
-export function AdminInvites() {
+export function AdminInvites({ isOwner, mine }: { isOwner: boolean; mine: string[] }) {
   const { tr, locale } = useI18n();
   const ar = locale === "ar";
   const qc = useQueryClient();
@@ -65,6 +76,10 @@ export function AdminInvites() {
   const [count, setCount] = useState("1");
   const [note, setNote] = useState("");
   const [fresh, setFresh] = useState<string[]>([]);
+  const [sections, setSections] = useState<string[]>([]);
+  const [adminCount, setAdminCount] = useState("1");
+  const [adminNote, setAdminNote] = useState("");
+  const [freshAdmin, setFreshAdmin] = useState<string[]>([]);
   const [resetCodes, setResetCodes] = useState<Record<string, string>>({});
 
   const codes = useQuery({
@@ -72,7 +87,7 @@ export function AdminInvites() {
     queryFn: async () => {
       const { data, error } = await untyped.rpc("admin_invite_codes", {});
       if (error) throw error;
-      return (data ?? []) as TeacherCode[];
+      return (data ?? []) as InviteCodeRow[];
     },
     refetchOnWindowFocus: "always",
   });
@@ -105,6 +120,29 @@ export function AdminInvites() {
       toast.success(ar ? `تم إنشاء ${made.length} كود` : `${made.length} codes created`);
     },
     onError: (e: Error) => toast.error(/plan|days|count/i.test(e.message) ? (ar ? "راجع الباقة والمدة والعدد" : "Check plan, days and count") : (ar ? "تعذّر إنشاء الأكواد" : "Could not create the codes")),
+  });
+
+  const issueAdmin = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await untyped.rpc("issue_admin_codes", {
+        _permissions: sections,
+        _count: Number(adminCount) || 1,
+        _note: adminNote.trim() || null,
+      });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as string[];
+    },
+    onSuccess: async (made) => {
+      setFreshAdmin(made);
+      setAdminNote("");
+      await qc.invalidateQueries({ queryKey: ["admin-invite-codes"] });
+      toast.success(ar ? `تم إنشاء ${made.length} كود` : `${made.length} codes created`);
+    },
+    onError: (e: Error) =>
+      toast.error(/sections you hold/i.test(e.message) ? (ar ? "مينفعش تدّي قسم مش معاك" : "You cannot grant a section you do not hold")
+        : /at least one/i.test(e.message) ? (ar ? "اختار قسم واحد على الأقل" : "Pick at least one section")
+        : /general admin/i.test(e.message) ? (ar ? "الإدارة العامة مالهاش كود" : "General administration has no code")
+        : (ar ? "تعذّر إنشاء الأكواد" : "Could not create the codes")),
   });
 
   const revoke = useMutation({
@@ -185,7 +223,13 @@ export function AdminInvites() {
               <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="font-mono" dir="ltr">{formatCode(row.code)}</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{planName(row.plan_id)} · {row.plan_days} {tr("يوم")}</span>
+                  {row.role === "admin" ? (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
+                      {tr("مدير")} · {(row.admin_permissions ?? []).map((p) => SECTION_LABELS[p as AdministrativePermission] ?? p).join(" · ")}
+                    </span>
+                  ) : (
+                    <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{planName(row.plan_id)} · {row.plan_days} {tr("يوم")}</span>
+                  )}
                   <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(s)}`}>{stateLabel(s)}</span>
                   <span className="text-muted-foreground">{formatDay(row.created_at, ar)}</span>
                   {row.used_at && <span className="text-muted-foreground">{row.used_by_name ?? "—"} {row.used_by_phone ? `· ${row.used_by_phone}` : ""}</span>}
@@ -200,6 +244,52 @@ export function AdminInvites() {
           })}
           {codes.data && !codes.data.length && <p className="text-muted-foreground">{tr("لسه مفيش أكواد معلمين.")}</p>}
         </div>
+      </section>
+
+      <section className="surface p-5">
+        <h2 className="mb-1 flex items-center gap-2 font-semibold"><ShieldCheck className="size-4" /> {tr("أكواد المديرين")}</h2>
+        <p className="mb-4 text-sm text-muted-foreground">
+          {tr("كود المدير بيفتح حساب مدير من أول لحظة، بالأقسام اللي بتعلمها بس، من غير دور معلم ومن غير باقة. الإدارة العامة مالهاش كود — دي بتتدي من تاب المستخدمين والأدوار وبالowner بس.")}
+        </p>
+        <div className="mb-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {GRANTABLE.map((permission) => {
+            const on = sections.includes(permission);
+            return (
+              <label key={permission} className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={!canGrantPermission(isOwner, mine, permission)}
+                  onChange={(e) => setSections((prev) => (e.target.checked ? [...prev, permission] : prev.filter((p) => p !== permission)))}
+                />
+                <span className={canGrantPermission(isOwner, mine, permission) ? "" : "text-muted-foreground"}>{SECTION_LABELS[permission]}</span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="text-sm">{tr("عدد الأكواد")}
+            <Input className="mt-1 w-20" inputMode="numeric" value={adminCount} onChange={(e) => setAdminCount(e.target.value)} />
+          </label>
+          <label className="min-w-40 flex-1 text-sm">{tr("ملاحظة (اختياري)")}
+            <Input className="mt-1" value={adminNote} onChange={(e) => setAdminNote(e.target.value)} placeholder={tr("اسم المدير")} />
+          </label>
+          <Button onClick={() => issueAdmin.mutate()} disabled={issueAdmin.isPending || !sections.length}>{tr("أنشئ الأكواد")}</Button>
+        </div>
+        {freshAdmin.length > 0 && (
+          <div className="mt-4 rounded-xl border border-primary/40 bg-primary/5 p-4">
+            <p className="mb-2 text-sm font-bold">{tr("أكواد المديرين الجديدة")}</p>
+            <ul className="flex flex-wrap gap-2">
+              {freshAdmin.map((c) => (
+                <li key={c}>
+                  <button type="button" onClick={() => copy(formatCode(c), ar)} className="flex items-center gap-2 rounded-lg bg-background px-3 py-1 font-mono text-sm" dir="ltr">
+                    {formatCode(c)} <Copy className="size-3" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
 
       <section className="surface p-5">
