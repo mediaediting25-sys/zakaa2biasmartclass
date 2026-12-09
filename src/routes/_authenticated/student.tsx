@@ -14,6 +14,8 @@ import { StudentMaterials } from "@/components/CourseMaterials";
 import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
 import { PlanProgress } from "@/components/PlanProgress";
 import { listMyAttempts, listStudentActivities, listStudentCourses } from "@/lib/api";
+import { untyped } from "@/lib/center-catalog";
+import { formatCode } from "@/lib/invite-codes";
 import { displayActivityTitle } from "@/lib/assessment";
 
 export const Route = createFileRoute("/_authenticated/student")({
@@ -104,23 +106,9 @@ function CourseActivities({ courseId }: { courseId: string }) {
 function StudentHome() {
   const { tr, locale, message } = useI18n();
   const qc = useQueryClient();
-  const [code, setCode] = useState("");
   const [tab, setTab] = useState<"courses" | "attempts" | "parent">("courses");
   const { data: courses = [] } = useQuery({ queryKey: ["student-courses"], queryFn: listStudentCourses });
   const { data: attempts = [] } = useQuery({ queryKey: ["my-attempts"], queryFn: () => listMyAttempts() });
-
-  const join = useMutation({
-    mutationFn: async () => {
-      const { error } = await supabase.rpc("join_course", { _code: code });
-      if (error) throw new Error(tr("رمز غير صحيح أو المقرر غير منشور"));
-    },
-    onSuccess: () => {
-      toast.success(tr("تم الانضمام للمقرر"));
-      setCode("");
-      qc.invalidateQueries({ queryKey: ["student-courses"] });
-    },
-    onError: (e: Error) => toast.error(message(e.message)),
-  });
 
   return (
     <AppShell title={tr("لوحة الطالب")} homeTo="/student">
@@ -142,20 +130,6 @@ function StudentHome() {
         </div>
         <Button asChild><Link to="/teachers">{locale === "ar" ? "تصفح المعلمين" : "Browse teachers"}</Link></Button>
       </Card>
-      <Card className="mb-6 p-5">
-        <h2 className="mb-3 font-semibold">{tr("الانضمام لمقرر")}</h2>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (code.trim()) join.mutate();
-          }}
-        >
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={tr("رمز المقرر (12 حرفًا)")} maxLength={12} />
-          <Button type="submit" disabled={join.isPending}>{tr("انضمام")}</Button>
-        </form>
-      </Card>
-
       <div className="grid gap-4">
         {courses.map((c: any) => (
           <Card key={c.id} id={`course-${c.id}`} className="scroll-mt-24 p-5">
@@ -166,7 +140,7 @@ function StudentHome() {
             <PlanProgress courseId={c.id} />
           </Card>
         ))}
-        {!courses.length && <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب الرمز من معلمك.")}</p>}
+        {!courses.length && <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب كود الدعوة من معلمك.")}</p>}
       </div>
       </div>
 
@@ -203,28 +177,62 @@ function StudentHome() {
 
 function ParentLinkCard() {
   const { tr, locale, message } = useI18n();
-  const [code, setCode] = useState<string | null>(null);
-  const gen = useMutation({
-    mutationFn: async (regenerate: boolean) => {
-      const { data, error } = await supabase.rpc("get_my_link_code", { _regenerate: regenerate });
-      if (error) throw new Error(tr("تعذّر إنشاء رمز الربط"));
+  const ar = locale === "ar";
+  const qc = useQueryClient();
+  const codes = useQuery({
+    queryKey: ["my-parent-codes"],
+    queryFn: async () => {
+      const { data, error } = await untyped.rpc("my_parent_codes", {});
+      if (error) throw error;
+      return (data ?? []) as { id: string; code: string; created_at: string; expires_at: string; used_at: string | null; used_by_name: string | null; revoked_at: string | null }[];
+    },
+    refetchOnWindowFocus: "always",
+  });
+  const make = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await untyped.rpc("issue_parent_code", {});
+      if (error) throw new Error(error.message);
       return data as string;
     },
-    onSuccess: setCode,
-    onError: (e: Error) => toast.error(message(e.message)),
+    onSuccess: async () => {
+      toast.success(ar ? "اتعمل كود. ابعته لولي أمرك." : "Code created");
+      await qc.invalidateQueries({ queryKey: ["my-parent-codes"] });
+    },
+    onError: (e: Error) =>
+      toast.error(/limit/i.test(e.message) ? (ar ? "وصلت لحد الأكواد المسموح. اطلب من الإدارة." : "Code limit reached") : message(e.message)),
   });
+  const rows = codes.data ?? [];
+  const available = rows.filter((r) => !r.used_at && !r.revoked_at && Date.parse(r.expires_at) > Date.now());
   return (
     <Card className="p-5">
       <h2 className="mb-1 font-semibold">{tr("ربط ولي الأمر")}</h2>
-      <p className="mb-3 text-sm text-muted-foreground">{tr("أعطِ هذا الرمز لولي أمرك. يظل متاحًا طوال تسجيلك في مقرر غير مؤرشف، ولا يُستهلك بعد الربط.")}</p>
-      {code ? (
-        <div className="flex items-center gap-3">
-          <span className="rounded-md bg-muted px-4 py-2 font-mono text-xl tracking-widest" dir="ltr">{code}</span>
-          <Button variant="outline" size="sm" onClick={() => gen.mutate(true)} disabled={gen.isPending}>{tr("رمز جديد")}</Button>
-        </div>
-      ) : (
-        <Button onClick={() => gen.mutate(false)} disabled={gen.isPending}>{tr("إظهار رمز الربط")}</Button>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {tr("اطلع كود وابعته لولي أمرك. كل كود بيفتح حساب ولي أمر واحد مرة واحدة، وبيربطه بيك. مسموح بكودين (الأب والأم)، والكود صالح 30 يوم.")}
+      </p>
+      <Button onClick={() => make.mutate()} disabled={make.isPending}>{tr("أنشئ كود لولي أمرك")}</Button>
+      {rows.length > 0 && (
+        <ul className="mt-4 space-y-2 text-sm">
+          {rows.map((row) => {
+            const used = !!row.used_at;
+            const dead = !!row.revoked_at || Date.parse(row.expires_at) <= Date.now();
+            return (
+              <li key={row.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
+                <span className="font-mono text-lg tracking-widest" dir="ltr">{formatCode(row.code)}</span>
+                <span className={"rounded-full px-2 py-0.5 text-xs " + (used ? "bg-primary/15 text-primary" : dead ? "bg-muted text-muted-foreground" : "bg-success/15 text-success")}>
+                  {used ? tr("مستخدم") : dead ? tr("منتهي") : tr("متاح")}
+                </span>
+                {row.used_by_name && <span className="text-muted-foreground">{row.used_by_name}</span>}
+                {!used && !dead && (
+                  <Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(formatCode(row.code)); toast.success(ar ? "تم النسخ" : "Copied"); }}>
+                    {tr("نسخ")}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
+      {available.length === 0 && rows.length > 0 && <p className="mt-3 text-sm text-muted-foreground">{tr("مفيش كود متاح دلوقتي. اطلع واحد جديد لو محتاج.")}</p>}
     </Card>
   );
 }
