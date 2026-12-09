@@ -142,6 +142,6 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
 }
 function QuestionImage({ path, alt }: { path: string; alt: string }) {
   const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => { let live = true; supabase.storage.from("question-images").createSignedUrl(path, 120).then(({ data }) => { if (live) setUrl(data?.signedUrl ?? null); }); return () => { live = false; }; }, [path]);
+  useEffect(() => { let live = true; supabase.storage.from("question-images").createSignedUrl(path, 45).then(({ data }) => { if (live) setUrl(data?.signedUrl ?? null); }); return () => { live = false; }; }, [path]);
   return url ? <img src={url} alt={alt} loading="lazy" className="mt-3 max-h-60 w-full rounded-lg object-contain" /> : null;
 }
