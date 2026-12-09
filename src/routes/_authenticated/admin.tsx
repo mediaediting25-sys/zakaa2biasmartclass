@@ -6,6 +6,7 @@ import { Ban, RotateCcw, ShieldCheck, Users, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminGroups } from "@/components/AdminGroups";
+import { AdminInvites } from "@/components/AdminInvites";
 import { AdminPeople } from "@/components/AdminPeople";
 import { AdminReports } from "@/components/AdminReports";
 import { OwnerOverview } from "@/components/OwnerOverview";
@@ -22,6 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useSession } from "@/hooks/useSession";
 import { supabase } from "@/integrations/supabase/client";
 import { administrativePermissions, canUseAdminSection, canManageBlock, canManageRoles, managedRoles, type AdministrativePermission } from "@/lib/admin";
+import { untyped } from "@/lib/center-catalog";
 import { setAccountBlocked } from "@/lib/admin.functions";
 import { useI18n } from "@/lib/i18n";
 
@@ -48,7 +50,7 @@ function AdminPage() {
   const updateBlock = useServerFn(setAccountBlocked);
   const labels = { admin: tr("مدير"), teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر") };
   const sectionLabels: Record<AdministrativePermission, string> = {
-    general_admin: tr("الإدارة العامة"), users: tr("إدارة المستخدمين والحظر"), roles: tr("إدارة أدوار المستخدمين"),
+    general_admin: tr("الإدارة العامة"), users: tr("إدارة المستخدمين والحظر"), roles: tr("إدارة أدوار المستخدمين"), invites: tr("أكواد الدعوة"),
     pricing: tr("إدارة الأسعار والباقات"), news: tr("إدارة الأخبار والتحديثات"),
     settings: tr("إدارة النصوص والإعدادات"), subscriptions: tr("إدارة الاشتراكات والمدد المجانية"),
     subjects: tr("إدارة المواد الدراسية"), centers: tr("إدارة السناتر"), messages: tr("رسائل الإدارة"),
@@ -73,6 +75,12 @@ function AdminPage() {
     return { renewals: data?.renewals ?? 0, topups: data?.topups ?? 0 };
   } });
   const pendingTotal = (pendingRequests.data?.renewals ?? 0) + (pendingRequests.data?.topups ?? 0);
+  // Reset requests waiting for an invite admin, shown as a badge on the codes tab.
+  const pendingInvites = useQuery({ queryKey: ["admin-invites-pending", user?.id], enabled: !!user && visibleSections.includes("invites"), refetchInterval: 60_000, queryFn: async () => {
+    const { data, error } = await untyped.rpc("my_admin_invites_pending", {});
+    if (error) throw error;
+    return Number(data ?? 0);
+  } });
   const manageUsers = !permissions.isError && canUseAdminSection(access.data === true, mine, "users");
   const manageRoles = !permissions.isError && canUseAdminSection(access.data === true, mine, "roles");
   const users = useQuery({ queryKey: ["admin-users", user?.id], enabled: manageUsers || manageRoles, retry: false, queryFn: async () => {
@@ -113,6 +121,7 @@ function AdminPage() {
     ...(visibleSections.includes("students") ? [{ id: "students", label: tr("الطلاب وأولياء الأمور") }] : []),
     ...(visibleSections.includes("reports") ? [{ id: "reports", label: tr("التقارير") }] : []),
     ...(manageUsers || manageRoles ? [{ id: "users", label: tr("المستخدمون والأدوار") }] : []),
+    ...(visibleSections.includes("invites") ? [{ id: "invites", label: tr("أكواد الدعوة") }] : []),
     ...(visibleSections.includes("pricing") ? [{ id: "pricing", label: tr("الأسعار والباقات") }] : []),
     ...(visibleSections.includes("subscriptions") ? [{ id: "subscriptions", label: tr("الاشتراكات") }] : []),
     ...(visibleSections.includes("news") ? [{ id: "news", label: tr("الأخبار والتحديثات") }] : []),
@@ -131,7 +140,7 @@ function AdminPage() {
       
     </>) : null}
     {ready && tabs.length > 0 && <div role="tablist" className="mb-6 mt-2 flex flex-nowrap gap-2 overflow-x-auto border-b border-border sm:flex-wrap sm:overflow-visible">
-      {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} onClick={() => setTab(t.id)} className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (activeTab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>{t.label}{t.id === "subscriptions" && pendingTotal > 0 && <span className="ms-2 inline-block rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-white">{pendingTotal}</span>}</button>)}
+      {tabs.map(t => <button key={t.id} type="button" role="tab" aria-selected={activeTab === t.id} onClick={() => setTab(t.id)} className={"shrink-0 whitespace-nowrap rounded-t-xl px-4 py-3 text-sm font-bold transition-colors sm:px-5 " + (activeTab === t.id ? "border-b-2 border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground")}>{t.label}{t.id === "subscriptions" && pendingTotal > 0 && <span className="ms-2 inline-block rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-white">{pendingTotal}</span>}{t.id === "invites" && (pendingInvites.data ?? 0) > 0 && <span className="ms-2 inline-block rounded-full bg-destructive px-2 py-0.5 text-xs font-bold text-white">{pendingInvites.data}</span>}</button>)}
     </div>}
     {ready && tabs.some(t => t.id === "overview") && <div className={activeTab === "overview" ? "" : "hidden"}><OwnerOverview /></div>}
     {ready && user && visibleSections.includes("groups") && <div className={activeTab === "groups" ? "" : "hidden"}><AdminGroups userId={user.id} /></div>}
@@ -189,6 +198,7 @@ function AdminPage() {
       {!rows.length && <p className="py-8 text-muted-foreground">{tr("لا توجد نتائج")}</p>}
     </>}
     </div>}
+    {ready && user && visibleSections.includes("invites") && <div className={activeTab === "invites" ? "" : "hidden"}><AdminInvites /></div>}
     {ready && user && visibleSections.includes("pricing") && <div className={activeTab === "pricing" ? "" : "hidden"}><PlatformEditors sections={["pricing"]} userId={user.id} /></div>}
     {ready && user && visibleSections.includes("subscriptions") && <div className={activeTab === "subscriptions" ? "" : "hidden"}><SubscriptionManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("news") && <div className={activeTab === "news" ? "" : "hidden"}><PlatformEditors sections={["news"]} userId={user.id} /></div>}
