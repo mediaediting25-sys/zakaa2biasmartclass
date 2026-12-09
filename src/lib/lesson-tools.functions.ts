@@ -32,15 +32,24 @@ export const generatePresentation = createServerFn({ method: "POST" }).middlewar
     if (!allowed) throw new Error("غير مصرح");
     await requireTeacherAccess(context.supabase);
     const { buildPresentation } = await import("@/server/ai/presentations.server");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
     const languages: ("ar" | "en")[] = data.language === "both" ? ["ar", "en"] : [data.language];
-    const rows = [];
-    for (const language of languages) {
-      const result = await buildPresentation(context.supabase, data.lessonId, language, data.age, data);
-      rows.push({ lesson_id: data.lessonId, course_id: result.courseId, language, title: result.title, slides: result.slides, created_by: context.userId, status: "draft" as const, style: data.style });
+    // One unit per language, taken before the first model call. Nothing is saved until all of them are built, so a failure refunds everything.
+    const eventId = await reserveAi(supabaseAdmin, context.userId, "presentation", languages.length, `lesson:${data.lessonId}`);
+    try {
+      const rows = [];
+      for (const language of languages) {
+        const result = await buildPresentation(context.supabase, data.lessonId, language, data.age, data);
+        rows.push({ lesson_id: data.lessonId, course_id: result.courseId, language, title: result.title, slides: result.slides, created_by: context.userId, status: "draft" as const, style: data.style });
+      }
+      const { data: saved, error } = await context.supabase.from("lesson_presentations").insert(rows).select("id");
+      if (error) throw error;
+      return saved;
+    } catch (e) {
+      await refundAi(supabaseAdmin, eventId);
+      throw e;
     }
-    const { data: saved, error } = await context.supabase.from("lesson_presentations").insert(rows).select("id");
-    if (error) throw error;
-    return saved;
   });
 
 /** Publish or hide one presentation. A course split into groups gets the presentation published to the chosen groups only. */
