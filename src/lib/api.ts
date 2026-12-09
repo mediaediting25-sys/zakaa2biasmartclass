@@ -196,7 +196,7 @@ async function saveCourseDocument(input: {
 export async function getDocumentUrl(path: string) {
   const { data, error } = await supabase.storage
     .from(COURSE_BUCKET)
-    .createSignedUrl(path, 60 * 10);
+    .createSignedUrl(path, 180);
   if (error) throw error;
   return data.signedUrl;
 }
