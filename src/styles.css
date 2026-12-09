@@ -1249,3 +1249,8 @@ line.book-shape { fill: none; stroke: currentColor; stroke-width: 3; }
 /* Light-theme colour overrides (dark mode keeps its own tokens). */
 .living-book-viewer[data-book-style="slides"]:not([data-book-theme="dark"]) { --book-desk: #e8eef4; --book-page: #ffffff; --book-paper: #f4f7fa; --book-line: #d8e0e8; --book-purple: #2f6fc4; }
 .living-book-viewer[data-book-style="cards"]:not([data-book-theme="dark"]) { --book-desk: #eee7f6; --book-page: #fffdfa; --book-paper: #f7f1fb; --book-line: #e2d8ee; --book-purple: #7b46b8; }
+@media (max-width: 640px) {
+  :where(.site-header, .app-header) {
+    background: var(--background) !important;
+  }
+}
