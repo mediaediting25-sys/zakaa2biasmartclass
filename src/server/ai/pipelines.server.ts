@@ -66,11 +66,29 @@ export async function extractPdfPages(bytes: Uint8Array) {
   return { pages, scanned: textChars < 40 * Math.max(1, pages.length * 0.2) };
 }
 
-export async function indexDocument(admin: Admin, doc: { id: string; course_id: string; storage_path: string }) {
+/** Pages a document has and how many of them need OCR, read from the text layer only (no model call, no cost). */
+export function countOcrPages(pages: { text: string; needsOcr?: boolean }[]) {
+  return pages.filter((p) => p.needsOcr || p.text.replace(/\s/g, "").length < 20).length;
+}
+
+export async function inspectDocument(admin: Admin, doc: { storage_path: string }) {
+  const { data: file, error } = await admin.storage.from("course-documents").download(doc.storage_path);
+  if (error || !file) throw new Error("تعذّر تحميل الملف — file download failed");
+  const { pages } = await extractPdfPages(new Uint8Array(await file.arrayBuffer()));
+  return { pages: pages.length, ocrPages: countOcrPages(pages) };
+}
+
+/** `beforeOcr` runs once the page count is known and before any paid OCR or embedding starts. It may throw to stop the run. */
+export async function indexDocument(
+  admin: Admin,
+  doc: { id: string; course_id: string; storage_path: string },
+  hooks?: { beforeOcr?: (info: { pages: number; ocrPages: number }) => Promise<void> },
+) {
   const { data: file, error } = await admin.storage.from("course-documents").download(doc.storage_path);
   if (error || !file) throw new Error("تعذّر تحميل الملف — file download failed");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { pages } = await extractPdfPages(bytes.slice());
+  if (hooks?.beforeOcr) await hooks.beforeOcr({ pages: pages.length, ocrPages: countOcrPages(pages) });
   const { ocrScannedPages } = await import("./ocr.server");
   const { warnings } = await ocrScannedPages(bytes, pages);
   const readable = pages.reduce((n, p) => n + p.text.replace(/\s/g, "").length, 0);
