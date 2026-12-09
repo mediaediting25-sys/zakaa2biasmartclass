@@ -17,6 +17,14 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { SubscriptionPaymentDialog } from "./SubscriptionPaymentDialog";
 import { DepartedAuditHistory } from "./DepartedAuditHistory";
 
+type TopupRow = { id: string; teacher_id: string; units: number; amount_egp: number; currency: string; status: string; note: string; created_at: string };
+
+/** Only the calls this screen makes; the generated Supabase types learn them after 0054 runs. */
+const db = supabase as unknown as {
+  from: (table: string) => { select: (columns: string) => { order: (column: string, options?: { ascending?: boolean }) => Promise<{ data: TopupRow[] | null; error: { message: string } | null }> } };
+  rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ error: { message: string } | null }>;
+};
+
 export function SubscriptionManager({ userId }: { userId: string }) {
   const { tr, locale } = useI18n();
   const qc = useQueryClient();
@@ -24,19 +32,25 @@ export function SubscriptionManager({ userId }: { userId: string }) {
   const [editing, setEditing] = useState<{ teacherId: string; name: string; requestId?: string; planId?: string; cycle?: string } | null>(null);
   const [kind, setKind] = useState("complimentary");
   const [grantCycle, setGrantCycle] = useState<"monthly" | "yearly">("monthly");
+  const [grantEmail, setGrantEmail] = useState("");
+  const [grantUnits, setGrantUnits] = useState(4);
+  const [grantNote, setGrantNote] = useState("");
   const openEditor = (target: NonNullable<typeof editing>) => {
     setKind(target.requestId ? "manual_subscription" : "complimentary");
     setGrantCycle(target.cycle === "yearly" ? "yearly" : "monthly");
     setEditing(target);
   };
   const data = useQuery({ queryKey: ["subscription-admin", userId], queryFn: async () => {
-    const [teachers, periods, requests] = await Promise.all([
+    const [teachers, periods, requests, topups] = await Promise.all([
       supabase.rpc("admin_subscription_teachers"),
       supabase.from("teacher_access_periods").select("*").order("ends_at", { ascending: false }),
       supabase.from("teacher_renewal_requests").select("*").order("created_at", { ascending: false }),
+      db.from("ai_topup_requests").select("*").order("created_at", { ascending: false }),
     ]);
     if (teachers.error || periods.error || requests.error) throw new Error("Unable to load subscriptions");
-    return { teachers: teachers.data ?? [], periods: periods.data ?? [], requests: requests.data ?? [] };
+    // A top-up query that fails (for example before 0054 has run) must not take the whole screen down:
+    // extending subscriptions, the teacher list and the renewal requests keep working.
+    return { teachers: teachers.data ?? [], periods: periods.data ?? [], requests: requests.data ?? [], topups: topups.data ?? [] };
   } });
   const refresh = async () => {
     await Promise.all([qc.invalidateQueries({ queryKey: ["subscription-admin"] }), qc.invalidateQueries({ queryKey: ["teacher-subscription"] })]);
@@ -60,13 +74,38 @@ export function SubscriptionManager({ userId }: { userId: string }) {
     const { error } = await supabase.rpc("review_teacher_renewal", { _request_id: id, _approve: false, _days: 0, _kind: "complimentary", _reason: "" });
     if (error) throw error;
   }, onSuccess: refresh, onError: () => toast.error(tr("تعذر الحفظ")) });
+  // Approving a top-up inserts the units into ai_credit_grants inside the same database function,
+  // so the teacher's balance rises the moment the admin presses اعتماد.
+  const reviewTopup = useMutation({ mutationFn: async (v: { id: string; approve: boolean }) => {
+    const { error } = await db.rpc("review_ai_topup", { _request_id: v.id, _approve: v.approve, _review_note: "" });
+    if (error) throw error;
+  }, onSuccess: refresh, onError: () => toast.error(tr("تعذر الحفظ")) });
+  // Manual grant for a teacher who paid without pressing the top-up button.
+  const grantCredits = useMutation({ mutationFn: async () => {
+    const { error } = await db.rpc("grant_ai_credits_by_email", { _email: grantEmail.trim(), _units: Number(grantUnits), _note: grantNote.trim() });
+    if (error) throw error;
+  }, onSuccess: async () => { setGrantEmail(""); setGrantNote(""); await refresh(); }, onError: (e: Error) => {
+    const text = e.message ?? "";
+    toast.error(text.includes("No account") ? tr("لا يوجد حساب بالبريد ده") : text.includes("Teacher account") ? tr("الحساب ده مش حساب معلم") : tr("تعذر الحفظ"));
+  } });
   const date = (value: string) => formatDay(value, locale === "ar");
   const statusLabel = { active: tr("مدة سارية"), expired: tr("انتهت المدة"), upcoming: tr("مدة قادمة"), unset: tr("لم تُحدد مدة بعد") };
   if (data.isPending) return <p role="status">{tr("جارٍ التحميل…")}</p>;
   if (data.isError) return <p role="alert" className="text-destructive">{tr("تعذر تحميل الاشتراكات")}</p>;
   const pending = data.data.requests.filter(r => r.status === "pending");
+  const pendingTopups = data.data.topups.filter(r => r.status === "pending");
   return <section aria-label={tr("إدارة الاشتراكات والمدد المجانية")} className="space-y-6">
     <h2 className="flex items-center gap-2 text-xl font-bold"><CalendarClock className="size-5 text-primary" />{tr("إدارة الاشتراكات والمدد المجانية")}</h2>
+    <div className="flex flex-wrap gap-3">
+      <span className="rounded-lg border border-border px-3 py-2 text-sm">{tr("طلبات التجديد المعلقة")}: <b className={pending.length ? "text-primary" : ""}>{pending.length}</b></span>
+      <span className="rounded-lg border border-border px-3 py-2 text-sm">{tr("طلبات الرصيد الإضافي المعلقة")}: <b className={pendingTopups.length ? "text-primary" : ""}>{pendingTopups.length}</b></span>
+    </div>
+    <form className="surface grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end" onSubmit={e => { e.preventDefault(); grantCredits.mutate(); }}>
+      <label className="grid gap-1 text-sm">{tr("بريد المعلم")}<Input type="email" required dir="ltr" value={grantEmail} onChange={e => setGrantEmail(e.target.value)} placeholder="teacher@example.com" /></label>
+      <label className="grid gap-1 text-sm">{tr("عدد الوحدات")}<Input type="number" min={1} max={1000} step={1} required value={grantUnits} onChange={e => setGrantUnits(Number(e.target.value))} /></label>
+      <label className="grid gap-1 text-sm">{tr("ملاحظة (اختياري)")}<Input maxLength={300} value={grantNote} onChange={e => setGrantNote(e.target.value)} placeholder={tr("مثال: إنستاباي 100 ج.م")} /></label>
+      <Button type="submit" disabled={grantCredits.isPending}><Gift className="size-4" />{grantCredits.isPending ? tr("جارٍ الإضافة…") : tr("إضافة رصيد للمعلم")}</Button>
+    </form>
     <Input aria-label={tr("البحث بالاسم أو البريد")} placeholder={tr("البحث بالاسم أو البريد")} value={search} onChange={e => setSearch(e.target.value)} className="max-w-lg" />
     <div className="space-y-3">{data.data.teachers.filter(t => `${t.full_name} ${t.email}`.toLowerCase().includes(search.toLowerCase())).map(t => {
       const periods = data.data.periods.filter(p => p.teacher_id === t.user_id);
@@ -84,6 +123,23 @@ export function SubscriptionManager({ userId }: { userId: string }) {
     {pending.map(r => {
       const teacher = data.data.teachers.find(t => t.user_id === r.teacher_id);
       return <article key={r.id} className="surface flex flex-wrap items-center justify-between gap-3 p-4"><div><h4 className="font-bold">{teacher?.full_name || tr("معلم")}</h4><p className="text-sm">{PLANS.find(p => p.id === r.plan_id)?.[locale].name} · {date(r.created_at)} · {tr(r.billing_cycle === "yearly" ? "سنة كاملة — بسعر عشرة أشهر" : "شهر كامل")}</p></div><div className="flex gap-2"><Button onClick={() => openEditor({ teacherId: r.teacher_id, name: teacher?.full_name || tr("معلم"), requestId: r.id, planId: r.plan_id, cycle: r.billing_cycle })}><Check className="size-4" />{tr("اعتماد")}</Button><Button variant="destructive" disabled={reject.isPending} onClick={() => { if (window.confirm(tr("رفض طلب التجديد؟"))) reject.mutate(r.id); }}><X className="size-4" />{tr("رفض")}</Button></div></article>;
+    })}
+    <h3 className="text-lg font-semibold">{tr("طلبات الرصيد الإضافي")}</h3>
+    {!pendingTopups.length && <p className="text-muted-foreground">{tr("لا توجد طلبات رصيد إضافي معلقة")}</p>}
+    {pendingTopups.map(r => {
+      const teacher = data.data.teachers.find(t => t.user_id === r.teacher_id);
+      return <article key={r.id} className="surface flex flex-wrap items-center justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <h4 className="font-bold">{teacher?.full_name || tr("معلم")}</h4>
+          <p dir="ltr" className="break-all text-sm text-muted-foreground">{teacher?.email}</p>
+          <p className="text-sm">{r.units} {tr("وحدة")} · {r.amount_egp} {tr("ج.م")} · {date(r.created_at)}</p>
+          {r.note && <p className="break-words text-sm text-muted-foreground">{r.note}</p>}
+        </div>
+        <div className="flex gap-2">
+          <Button disabled={reviewTopup.isPending} onClick={() => reviewTopup.mutate({ id: r.id, approve: true })}><Check className="size-4" />{tr("اعتماد")}</Button>
+          <Button variant="destructive" disabled={reviewTopup.isPending} onClick={() => { if (window.confirm(tr("رفض طلب الرصيد الإضافي؟"))) reviewTopup.mutate({ id: r.id, approve: false }); }}><X className="size-4" />{tr("رفض")}</Button>
+        </div>
+      </article>;
     })}
     <Dialog open={!!editing} onOpenChange={open => { if (!open && !save.isPending) setEditing(null); }}><DialogContent className="max-h-[85dvh] overflow-y-auto"><DialogHeader><DialogTitle>{tr("إضافة مدة")} — {editing?.name}</DialogTitle></DialogHeader>{editing && <form className="space-y-4" onSubmit={e => { e.preventDefault(); save.mutate(e.currentTarget); }}>
       <label className="block">{tr("الباقة")}<select name="plan" defaultValue={editing.planId ?? "pro"} disabled={!!editing.requestId} className="mt-1 w-full rounded-md border border-input bg-background p-2">{PLANS.filter(p => kind === "complimentary" || p.id !== "starter").map(p => <option key={p.id} value={p.id}>{p[locale].name}</option>)}</select></label>
