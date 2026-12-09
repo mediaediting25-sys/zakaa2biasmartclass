@@ -152,7 +152,7 @@ function AdminPage() {
         disabled: "الحذف مش مفعّل في إعدادات المنصة دلوقتي.",
         failed: "تعذر الحذف. حاول تاني.",
       };
-      setDeleteMsg(tr(reasons[result.reason] ?? "تعذر الحذف. حاول تاني.") + (result.debug ? ` — ${result.debug}` : ""));
+      setDeleteMsg(tr(reasons[result.reason] ?? "تعذر الحذف. حاول تاني."));
     },
     onError: () => setDeleteMsg(tr("تعذر الحذف. حاول تاني.")),
   });
