@@ -11,7 +11,7 @@ export type AiCaps = { books: number; quizzes: number; presentations: number };
 
 /** Monthly caps by plan id. Books = AI file uploads (a scanned book draws more than a text PDF). */
 export const AI_CAPS: Record<string, AiCaps> = {
-  starter: { books: 1, quizzes: 1, presentations: 1 },
+  starter: { books: 3, quizzes: 1, presentations: 1 },
   pro: { books: 12, quizzes: 16, presentations: 5 },
   elite: { books: 24, quizzes: 20, presentations: 7 },
   // باقات السناتر لسه معروضة «قريبًا»: الأرقام دي مخططة ليوم الإطلاق، ومفيش صف ليها
@@ -35,21 +35,29 @@ export function aiPdfAllowance(planId?: string | null) {
   return aiCaps(planId)?.books ?? null;
 }
 
-export function monthStart(now = new Date()) {
-  return new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+/** What the server enforces. These numbers are also in the database function ai_plan_caps(): change both together. */
+export type AiQuota = {
+  exempt: boolean;
+  /** Units used this period, by kind. */
+  used: { file: number; quiz: number; presentation: number };
+  /** Plan allowance this period, by kind; null when the account has no limit. */
+  caps: { file: number; quiz: number; presentation: number } | null;
+  /** Purchased or granted units left. */
+  credits: number;
+  plan: string | null;
+  windowEnd: string | null;
+};
+
+/** The signed-in teacher's limits, usage and extra credit, read from the same counters the server enforces. */
+export async function myAiQuota(): Promise<AiQuota> {
+  const { data, error } = await (supabase as unknown as { rpc: (fn: string) => Promise<{ data: any; error: unknown }> }).rpc("my_ai_quota");
+  if (error) throw error;
+  if (!data || data.exempt) return { exempt: true, used: { file: 0, quiz: 0, presentation: 0 }, caps: null, credits: 0, plan: null, windowEnd: null };
+  return { exempt: false, used: data.used ?? { file: 0, quiz: 0, presentation: 0 }, caps: data.caps ?? null, credits: data.credits ?? 0, plan: data.plan ?? null, windowEnd: data.windowEnd ?? null };
 }
 
-/** Files this teacher uploaded for analysis since the first of the month, across all their courses. */
-export async function monthlyAiUsage(userId: string) {
-  const { data: courses, error } = await supabase.from("courses").select("id").eq("teacher_id", userId);
-  if (error) throw error;
-  const ids = (courses ?? []).map((c) => c.id);
-  if (!ids.length) return { used: 0 };
-  const { count, error: countError } = await supabase
-    .from("documents")
-    .select("id", { count: "exact", head: true })
-    .in("course_id", ids)
-    .gte("created_at", monthStart());
-  if (countError) throw countError;
-  return { used: count ?? 0 };
+/** File units used this period, the plan's file cap (null = no limit) and the credit left. */
+export async function monthlyAiUsage(_userId?: string) {
+  const q = await myAiQuota();
+  return { used: q.used.file, cap: q.exempt ? null : (q.caps?.file ?? null), credits: q.credits, quota: q };
 }
