@@ -118,3 +118,20 @@ export function filterTeachers<T extends DirectoryTeacher>(
     return true;
   });
 }
+
+/**
+ * Card wording for a teacher's student count.
+ * A teacher with no students yet reads as "new" instead of "0 students": it is still true, and it is a better
+ * first impression on a public directory. Arabic uses the usual counted-noun forms (طالب واحد، طالبان، ٣ طلاب، ١١ طالبًا).
+ */
+export function studentCountText(n: number | null | undefined, ar: boolean): string {
+  const count = Math.max(0, Math.floor(Number(n) || 0));
+  if (count === 0) return ar ? "معلم جديد" : "New teacher";
+  if (!ar) return count === 1 ? "1 student" : `${count} students`;
+  if (count === 1) return "طالب واحد";
+  if (count === 2) return "طالبان";
+  const last = count % 100;
+  if (last >= 3 && last <= 10) return `${count} طلاب`;
+  if (last >= 11) return `${count} طالبًا`;
+  return `${count} طالب`;
+}
