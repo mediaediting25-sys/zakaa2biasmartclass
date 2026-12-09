@@ -30,7 +30,7 @@ export function InviteCodes({ courseId }: { courseId: string }) {
   const [fresh, setFresh] = useState<string[]>([]);
 
   const groups = useQuery({
-    queryKey: ["course-groups", courseId],
+    queryKey: ["course-invite-groups", courseId],
     queryFn: async () => {
       const { data, error } = await untyped.from("course_groups").select("id, name").eq("course_id", courseId).order("position");
       if (error) throw error;
