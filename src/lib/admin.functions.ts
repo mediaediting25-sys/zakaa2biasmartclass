@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { requireLiveAccount } from "@/lib/live-account-middleware";
 import { canManageBlock } from "@/lib/admin";
+import type { DbLike } from "@/server/account-deletion.server";
 
 export const setAccountBlocked = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
@@ -36,4 +37,52 @@ export const setAccountBlocked = createServerFn({ method: "POST" })
 
     if (data.blocked) await supabaseAdmin.auth.admin.signOut(data.userId, "global");
     return { blocked: data.blocked };
+  });
+
+export type DeleteAccountReason =
+  | "forbidden" | "not_found" | "self" | "owner" | "admin_needs_owner"
+  | "has_courses" | "has_classes" | "has_audit_links" | "disabled" | "failed";
+export type DeleteAccountResult =
+  | { ok: true; phase: string; note?: string | undefined }
+  | { ok: false; reason: DeleteAccountReason };
+
+/**
+ * Deletes an account for good. Only the platform owner or a general admin gets past is_deletion_approver(), and the
+ * database refuses accounts that hold courses, classes or audit links. The work is done by the existing deletion job:
+ * this only files the approved request, then runs the job that blocks the login, saves the departed record, deletes the
+ * auth user and cleans the leftover rows.
+ */
+export const deleteAccount = createServerFn({ method: "POST" })
+  .middleware([requireLiveAccount])
+  .inputValidator((input: unknown) => z.object({ userId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }): Promise<DeleteAccountResult> => {
+    const approver = await context.supabase.rpc("is_deletion_approver");
+    if (approver.error || approver.data !== true) return { ok: false, reason: "forbidden" };
+
+    const { deletionEnabled, runDeletionJob } = await import("@/server/account-deletion.server");
+    // The job only runs for accounts the feature flag allows; say so instead of failing later inside the job.
+    if (!deletionEnabled(process.env, data.userId)) return { ok: false, reason: "disabled" };
+
+    const call = context.supabase as unknown as {
+      rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+    };
+    const started = await call.rpc("admin_delete_account", { _user_id: data.userId });
+    if (started.error) {
+      const message = started.error.message ?? "";
+      for (const reason of ["admin_needs_owner", "has_courses", "has_classes", "has_audit_links", "not_found", "self", "owner"] as const) {
+        if (message.includes(reason)) return { ok: false, reason };
+      }
+      return { ok: false, reason: /forbidden/i.test(message) ? "forbidden" : "failed" };
+    }
+
+    const jobId = typeof started.data === "string" ? started.data : "";
+    if (!jobId) return { ok: false, reason: "failed" };
+
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const outcome = await runDeletionJob(
+      supabaseAdmin as unknown as DbLike,
+      jobId,
+      process.env,
+    ).catch(() => ({ phase: "unknown" as const }));
+    return { ok: true, phase: outcome.phase, note: "note" in outcome ? outcome.note : undefined };
   });
