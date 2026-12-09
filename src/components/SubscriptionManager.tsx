@@ -166,8 +166,8 @@ export function TeacherSubscription({ userId }: { userId: string }) {
         <p className="font-medium">{locale === "ar" ? "حدود باقتك الشهرية" : "Your monthly limits"}</p>
         <ul className="mt-1 space-y-1 text-muted-foreground">
           <li>{filesLine}</li>
-          <li>{locale === "ar" ? `${caps.quizzes} طقم أسئلة شهريًا` : `${caps.quizzes} quiz sets a month`}</li>
-          <li>{locale === "ar" ? `${caps.presentations} عروض شهريًا` : `${caps.presentations} presentations a month`}</li>
+          <li>{locale === "ar" ? (caps.quizzes === 1 ? "طقم أسئلة واحد شهريًا" : `${caps.quizzes} طقم أسئلة شهريًا`) : `${caps.quizzes} quiz ${caps.quizzes === 1 ? "set" : "sets"} a month`}</li>
+          <li>{locale === "ar" ? (caps.presentations === 1 ? "عرض تفاعلي واحد شهريًا" : `${caps.presentations} عروض شهريًا`) : `${caps.presentations} ${caps.presentations === 1 ? "presentation" : "presentations"} a month`}</li>
           <li>{locale === "ar" ? "رصيد إضافي متاح في أي وقت لو احتجت أكتر" : "Extra credit is available any time you need it"}</li>
         </ul>
       </div>
