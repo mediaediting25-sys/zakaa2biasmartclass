@@ -28,6 +28,7 @@ import { weekdayName } from "@/components/PlanProgress";
 import { TeacherMaterialsPanel } from "@/components/CourseMaterials";
 import { AssessmentWorkspace } from "@/components/AssessmentWorkspace";
 import { CourseGroups } from "@/components/CourseGroups";
+import { InviteCodes } from "@/components/InviteCodes";
 import { GroupPublishDialog, groupPublishError, useCourseGroups } from "@/components/GroupPublish";
 import { grantRetake, listCourseReports, setTeacherComment } from "@/lib/reports.functions";
 
@@ -185,7 +186,7 @@ const statusLabel: Record<string, string> = {
 
   const c = cur.data;
   const [tab, setTab] = useState<"files" | "pacing" | "questions" | "students">("files");
-  const [studentView, setStudentView] = useState<"reports" | "attendance" | "groups">("reports");
+  const [studentView, setStudentView] = useState<"reports" | "attendance" | "groups" | "codes">("reports");
   const tabs: { id: typeof tab; label: string }[] = [
     { id: "files", label: tr("الملفات والمواد") },
     { id: "pacing", label: tr("خطة الدراسة") },
@@ -226,11 +227,6 @@ const statusLabel: Record<string, string> = {
       nav={[{ to: "/teacher", label: tr("مقرراتي") }]}
       actions={
         <div className="flex items-center gap-3">
-          {(course.data as any)?.join_code && (
-            <span className="rounded-lg border px-3 py-1 text-sm">
-              {tr("رمز الانضمام للطلاب:")} <b className="font-mono tracking-widest">{(course.data as any).join_code}</b>
-            </span>
-          )}
           <Button onClick={() => setPicking(true)} disabled={publishAll.isPending || !c || !canPublish} title={!canPublish ? tr("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر") : undefined}>
             {tr("نشر المعتمد")}
           </Button>
@@ -351,10 +347,10 @@ const statusLabel: Record<string, string> = {
 
       <div className={tab === "students" ? "" : "hidden"}>
         <div role="tablist" aria-label={tr("الطلاب")} className="mb-5 inline-flex flex-wrap gap-1 rounded-xl border border-border p-1">
-          {(["reports", "attendance", "groups"] as const).map((view) => (
+          {(["reports", "attendance", "groups", "codes"] as const).map((view) => (
             <button key={view} type="button" role="tab" aria-selected={studentView === view} onClick={() => setStudentView(view)}
               className={"rounded-lg px-4 py-2 text-sm font-bold transition-colors " + (studentView === view ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
-              {view === "reports" ? tr("تقارير الطلاب") : view === "attendance" ? tr("الحضور والغياب") : tr("المجموعات")}
+              {view === "reports" ? tr("تقارير الطلاب") : view === "attendance" ? tr("الحضور والغياب") : view === "groups" ? tr("المجموعات") : tr("أكواد الدعوة")}
             </button>
           ))}
         </div>
@@ -366,6 +362,9 @@ const statusLabel: Record<string, string> = {
         </div>
         <div className={studentView === "groups" ? "" : "hidden"}>
           <CourseGroups courseId={courseId} />
+        </div>
+        <div className={studentView === "codes" ? "" : "hidden"}>
+          <InviteCodes courseId={courseId} />
         </div>
       </div>
     </AppShell>
