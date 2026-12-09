@@ -46,14 +46,34 @@ export async function ocrScannedPages(bytes: Uint8Array, pages: Page[]) {
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const provider = getProvider();
 
-  async function run(batch: Page[]): Promise<void> {
+  /** Copy just these pages into their own PDF. Kept separate so a page the library cannot copy is handled like any other page failure. */
+  async function batchPdf(batch: Page[]) {
     const out = await PDFDocument.create();
     const copied = await out.copyPages(
       src,
       batch.map((p) => p.page - 1),
     );
     copied.forEach((pg) => out.addPage(pg));
-    const pdf = await out.save();
+    return await out.save();
+  }
+
+  async function run(batch: Page[]): Promise<void> {
+    let pdf: Uint8Array;
+    try {
+      pdf = await batchPdf(batch);
+    } catch (error) {
+      // One page the PDF library cannot even copy must not throw away the whole book.
+      if (batch.length > 1) {
+        const middle = Math.ceil(batch.length / 2);
+        await run(batch.slice(0, middle));
+        await run(batch.slice(middle));
+        return;
+      }
+      warnings.push(
+        `صفحة ${batch[0]!.page} مش قابلة للقراءة في الملف نفسه (${error instanceof Error ? error.message : "خطأ غير معروف"}) فتم تخطيها. باقي الكتاب اتحلّل عادي — لو الصفحة دي مهمة، صدّرها لوحدها وارفعها.`,
+      );
+      return;
+    }
     if (pdf.byteLength > MAX_PDF_BYTES) {
       if (batch.length > 1) {
         const middle = Math.ceil(batch.length / 2);
@@ -100,15 +120,37 @@ export async function ocrScannedPages(bytes: Uint8Array, pages: Page[]) {
       await run(batch.slice(middle));
       return;
     }
-    if (!Array.isArray(res.pages) || res.pages.length !== batch.length) throw new AiError("رد قراءة الصفحات غير مكتمل. لم يتم اعتماد الملف", 502);
-    const seen = new Set<number>();
-    for (const page of res.pages) {
-      if (!Number.isInteger(page.index) || page.index < 1 || page.index > batch.length || seen.has(page.index) || typeof page.text !== "string") {
-        throw new AiError("ترقيم أو محتوى صفحات OCR غير صالح. لم يتم اعتماد الملف", 502);
+    // A short or slightly off reply used to fail the whole upload. Keep the pages that came back,
+    // name the ones that did not, and let the rest of the book through.
+    const got = new Map<number, string>();
+    for (const page of Array.isArray(res?.pages) ? res.pages : []) {
+      if (Number.isInteger(page?.index) && page.index >= 1 && page.index <= batch.length && typeof page.text === "string") {
+        got.set(page.index, page.text);
       }
-      seen.add(page.index);
     }
-    for (const page of res.pages) batch[page.index - 1]!.text = page.text;
+    if (!got.size) {
+      if (batch.length > 1) {
+        const middle = Math.ceil(batch.length / 2);
+        await run(batch.slice(0, middle));
+        await run(batch.slice(middle));
+        return;
+      }
+      warnings.push(
+        `صفحة ${batch[0]!.page} لم تُقرأ من صورتها فتم تخطيها. باقي الكتاب اتحلّل عادي — أعد رفع الصفحة دي لو محتاجها.`,
+      );
+      return;
+    }
+    const missing: number[] = [];
+    for (let i = 0; i < batch.length; i++) {
+      const text = got.get(i + 1);
+      if (typeof text === "string") batch[i]!.text = text;
+      else missing.push(batch[i]!.page);
+    }
+    if (missing.length) {
+      warnings.push(
+        `${missing.length === 1 ? "صفحة" : "صفحات"} ${missing.join("، ")} لم تُقرأ من صورتها (فاضية أو مش واضحة) فتم تخطيها. باقي الملف اتحلّل عادي — أعد رفع الصفحة دي لو محتاجها.`,
+      );
+    }
   }
 
   for (let index = 0; index < targets.length; index += BATCH) {
