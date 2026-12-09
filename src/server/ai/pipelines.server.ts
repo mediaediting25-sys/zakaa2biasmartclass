@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { buildActivityTitle, isDuplicateQuestion, type AssessmentOptions } from "@/lib/assessment";
+import { buildActivityTitle, isDuplicateQuestion, parseModelReply, type AssessmentOptions } from "@/lib/assessment";
 import { extractText, getDocumentProxy } from "unpdf";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -37,13 +37,30 @@ export function looksGarbled(value: string) {
   return bad / solid.length > 0.05;
 }
 
+/**
+ * Arabic never puts an alef straight after an alef (اا) or an alef with hamza (اأ، اإ) or madda (اآ).
+ * Those pairs are what a reversed lam-alef ligature looks like after NFKC: the PDF's own ToUnicode table
+ * spells the ligature out in visual order, so «المواقع» comes out «املواقع» and «الأول» comes out «األول».
+ * NFKC cannot repair that and swapping the letters back is guesswork, so such a page is read from its image
+ * by OCR instead of its text layer. Two hits, not one: a single hit can be two words glued by a broken space,
+ * while a correct Arabic page produces none.
+ */
+export function looksTransposed(value: string) {
+  const solid = value.replace(/\s/g, "");
+  if (solid.length < 40) return false;
+  // An isolated pair only: a run of three or more alefs is someone stretching a word (جاااامد), not a ligature.
+  return (value.match(/(?<![\u0627])[\u0627][\u0627\u0623\u0625\u0622\u0671](?![\u0627])/g) ?? []).length >= 2;
+}
+
 export async function extractPdfPages(bytes: Uint8Array) {
   const pdf = await getDocumentProxy(bytes);
   const { text } = await extractText(pdf, { mergePages: false });
   const pages = (text as string[]).map((t, i) => {
     const cleaned = cleanArabic(t ?? "");
     // Garbled text is worse than no text: clear it so the page image is read by OCR instead.
-    return { page: i + 1, text: looksGarbled(cleaned) ? "" : cleaned };
+    if (looksGarbled(cleaned)) return { page: i + 1, text: "", needsOcr: true };
+    // A page whose ligatures came out reversed keeps its text as a fallback; OCR overwrites it when it answers.
+    return { page: i + 1, text: cleaned, needsOcr: looksTransposed(cleaned) };
   });
   const textChars = pages.reduce((n, p) => n + p.text.replace(/\s/g, "").length, 0);
   return { pages, scanned: textChars < 40 * Math.max(1, pages.length * 0.2) };
@@ -433,6 +450,31 @@ function structurallyValid(q: GenQ) {
   return q.options.length === 0 && q.correct_answer.trim().length > 0;
 }
 
+/** The teacher reads these warnings, so a rejected field is named in Arabic and never by a library code. */
+const QUESTION_FIELDS: Record<string, string> = {
+  stem: "نص السؤال",
+  kind: "نوع السؤال",
+  options: "الخيارات",
+  correct_answer: "الإجابة الصحيحة",
+  accepted_answers: "الإجابات المقبولة",
+  explanation: "الشرح",
+  difficulty: "الصعوبة",
+  skill: "المهارة",
+  source_page: "رقم الصفحة",
+  source_quote: "الاقتباس",
+  confidence: "درجة الثقة",
+};
+
+function questionFieldName(field: unknown) {
+  return QUESTION_FIELDS[String(field ?? "")] ?? "بيانات ناقصة";
+}
+
+/** The verifier is asked for Arabic; if a provider answers in English anyway, the teacher gets this instead. */
+function verifierReason(issues: string | undefined) {
+  const text = (issues ?? "").trim();
+  return text && /[\u0621-\u064A]/.test(text) ? text : "المراجع المستقل لم يجد دليلًا كافيًا في الكتاب على السؤال أو على إجابته";
+}
+
 export async function generateLessonQuestions(
   admin: Admin,
   lessonId: string,
@@ -448,7 +490,7 @@ export async function generateLessonQuestions(
     .select("id, title, summary, source_document_id, source_page, course_id, courses(content_language, subject, grade_level)")
     .eq("id", lessonId)
     .single();
-  if (!lesson) throw new Error("Lesson not found");
+  if (!lesson) throw new Error("الدرس غير موجود");
   if (!lesson.source_document_id || !lesson.source_page) throw new Error("لا توجد صفحات مصدر لهذا الدرس");
   const { data: objectives } = await admin
     .from("objectives")
@@ -544,13 +586,13 @@ ${opts.topic ? `TARGET TOPIC (only this part of the lesson, never invent missing
 DO NOT REPEAT any of these existing questions, including rephrased versions:\n${JSON.stringify(avoidStems)}
 Generate exactly ${requested} questions, all different from each other.\n\nSOURCE:\n${source}`,
   });
-  const gen = z.object({ questions: z.array(z.unknown()), warnings: z.array(z.string()) }).parse(raw);
+  const gen = parseModelReply(z.object({ questions: z.array(z.unknown()), warnings: z.array(z.string()) }), raw, "questions");
   const warnings = [...gen.warnings];
   const candidates: (GenQ & { support: number; page: number })[] = [];
   for (const item of gen.questions) {
     const r = QuestionZ.safeParse(coerceQuestion(item));
     if (!r.success || !structurallyValid(r.data)) {
-      const reason = r.success ? "خيارات أو إجابة غير متوافقة" : r.error.issues.map(i => `${i.path.join(".") || "?"}:${i.code}`).slice(0, 3).join("، ");
+      const reason = r.success ? "خيارات أو إجابة غير متوافقة" : questionFieldName(r.error.issues[0]?.path?.[0]);
       warnings.push(`تم استبعاد سؤال بصيغة غير صالحة (${reason}).`);
       continue;
     }
@@ -569,15 +611,17 @@ Generate exactly ${requested} questions, all different from each other.\n\nSOURC
   if (!candidates.length) return { created: 0, warnings };
 
   // Independent verifier pass
-  const ver = VerifyZ.parse(
+  const ver = parseModelReply(
+    VerifyZ,
     await provider.generateJson<unknown>({
       schemaName: "verification",
       schema: verifySchema as unknown as Record<string, unknown>,
       effort: "high",
       system: `You are a strict independent exam reviewer. For each question, judge ONLY against the SOURCE:
-supported = the question and answer are fully supported by the source; answer_correct = the marked answer is correct; distractors_wrong = every other option is wrong per the source (true for non-MCQ); single_best_answer = exactly one defensible answer. Put concrete problems in "issues" (empty string if none). Be skeptical.`,
+supported = the question and answer are fully supported by the source; answer_correct = the marked answer is correct; distractors_wrong = every other option is wrong per the source (true for non-MCQ); single_best_answer = exactly one defensible answer. Put concrete problems in "issues" (empty string if none), written in Arabic in one short sentence because the teacher reads them. Be skeptical.`,
       user: `SOURCE:\n${source}\n\nQUESTIONS:\n${JSON.stringify(candidates.map((q, index) => ({ index, kind: q.kind, stem: q.stem, options: q.options, correct_answer: q.correct_answer })))}`,
     }),
+    "verification",
   );
   const byIdx = new Map(ver.verdicts.map((v) => [v.index, v]));
 
@@ -612,7 +656,7 @@ supported = the question and answer are fully supported by the source; answer_co
   for (const [i, q] of candidates.entries()) {
     const v = byIdx.get(i);
     const passed = !!v && v.supported && v.answer_correct && v.distractors_wrong && v.single_best_answer;
-    if (!passed) warnings.push(`استبعد المدقق سؤالًا: ${v?.issues || q.stem.slice(0, 60)}`);
+    if (!passed) warnings.push(`استبعد المدقق سؤالًا: ${verifierReason(v?.issues)}`);
   }
   let created = 0;
   const rows = passedCandidates.map((q, position) => {
