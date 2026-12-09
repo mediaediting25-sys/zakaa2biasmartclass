@@ -9,7 +9,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
-import { GOVERNORATES, governorateLabel, groupCenters, listAreas, type DirectoryCenter } from "@/lib/teacher-directory";
+import { GOVERNORATES, governorateLabel, groupCenters, listAreas, studentCountText, type DirectoryCenter } from "@/lib/teacher-directory";
+import { teacherStudentCountsOptions } from "@/lib/teacher-students";
 
 const CENTERS_ON_HOME = 9;
 
@@ -28,6 +29,8 @@ function TeachersTab({ ar }: { ar: boolean }) {
       return data ?? [];
     },
   });
+  // One call for every card on the page, not one per card.
+  const counts = useQuery(teacherStudentCountsOptions((q.data ?? []).map((t) => t.teacher_id)));
   return (
     <div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -40,6 +43,9 @@ function TeachersTab({ ar }: { ar: boolean }) {
               <div>
                 <div className="font-display font-bold">{t.display_name}</div>
                 <div className="text-xs text-muted-foreground">{t.subjects.map((s) => subjectLabel(s, locale, catalog.data)).join(" · ") || t.grade_levels}</div>
+                {counts.data && (
+                  <div className="text-xs text-muted-foreground">{studentCountText(counts.data.get(t.teacher_id), ar)}</div>
+                )}
               </div>
             </Link>
           ))
