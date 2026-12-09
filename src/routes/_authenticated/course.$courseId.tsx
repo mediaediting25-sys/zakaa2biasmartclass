@@ -18,7 +18,8 @@ import {
   loadCurriculum,
   uploadCourseDocument,
 } from "@/lib/api";
-import { processDocument, publishCourse } from "@/lib/teacher.functions";
+import { processDocument, publishCourse, quoteDocument } from "@/lib/teacher.functions";
+import { emitAiLimit } from "@/lib/ai-limit";
 import { aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
 import { PacingPanel } from "@/components/LessonTools";
 import { untyped } from "@/lib/center-catalog";
@@ -66,6 +67,20 @@ const statusLabel: Record<string, string> = {
   const { user } = useSession();
   const qc = useQueryClient();
   const process = useServerFn(processDocument);
+  const quote = useServerFn(quoteDocument);
+  /** Tells the teacher what a file will cost before it starts when it draws extra credit or needs OCR, then analyses it. */
+  const analyse = async (documentId: string) => {
+    const q = await quote({ data: { documentId } }).catch(() => null);
+    if (q && (q.ocrPages > 0 || q.drawsCredit)) {
+      const ok = window.confirm(
+        locale === "ar"
+          ? `الملف ده ${q.pages} صفحة${q.ocrPages ? ` (منها ${q.ocrPages} صفحة مصوّرة بتتقرأ بالذكاء الاصطناعي)` : ""}، وهيحسب ${q.units} وحدة. المتاح عندك: ${q.planLeft} من باقتك و${q.credits} رصيد إضافي. نكمل؟`
+          : `This file has ${q.pages} pages${q.ocrPages ? ` (${q.ocrPages} scanned pages read by AI)` : ""} and will use ${q.units} units. You have ${q.planLeft} left in your plan and ${q.credits} extra credit. Continue?`,
+      );
+      if (!ok) throw new Error(locale === "ar" ? "لم يبدأ التحليل. الملف محفوظ، وتقدر تضغط «تحليل الملف» لما تحب." : "Analysis did not start. The file is saved; press “Analyse file” whenever you like.");
+    }
+    return process({ data: { documentId, language } });
+  };
   const publish = useServerFn(publishCourse);
   const [category, setCategory] = useState<"curriculum" | "previous_exams">("curriculum");
   const [language, setLanguage] = useState<"ar" | "en">("ar");
@@ -123,7 +138,7 @@ const statusLabel: Record<string, string> = {
       return (data?.plan_id as string | undefined) ?? null;
     },
   });
-  const allowance = aiPdfAllowance(planQ.data);
+  const allowance = usage.data ? usage.data.cap : aiPdfAllowance(planQ.data);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["docs", courseId] });
     qc.invalidateQueries({ queryKey: ["curriculum", courseId] });
@@ -139,7 +154,7 @@ const statusLabel: Record<string, string> = {
       if (!user) throw new Error("Please sign in");
       const id = await uploadCourseDocument({ courseId, userId: user.id, file, category });
       refresh();
-      return process({ data: { documentId: id, language } });
+      return analyse(id);
     },
     onSuccess: (r) => {
       toast.success(tr("تم التحليل: {0} وحدة، {1} درس", r.units, r.lessons));
@@ -273,6 +288,7 @@ const statusLabel: Record<string, string> = {
                 : locale === "ar"
                   ? `ملفات التحليل بالذكاء الاصطناعي هذا الشهر: ${usage.data.used} من ${allowance}`
                   : `AI analysis files this month: ${usage.data.used} of ${allowance}`}
+              {usage.data.credits > 0 && (locale === "ar" ? ` · رصيد إضافي: ${usage.data.credits}` : ` · extra credit: ${usage.data.credits}`)}
             </span>
           )}
           <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">
@@ -310,9 +326,9 @@ const statusLabel: Record<string, string> = {
               <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                 {d.processing_error && <span className="max-w-full break-words text-destructive">{message(d.processing_error)}</span>}
                 <Badge variant="secondary">{docStatusLabel[d.processing_status] ?? d.processing_status}</Badge>
-                {d.processing_status === "failed" && (
-                  <Button size="sm" variant="outline" onClick={() => process({ data: { documentId: d.id, language } }).then(refresh, (e) => toast.error(message(e.message)))}>
-                    {tr("إعادة")}
+                {(d.processing_status === "failed" || d.processing_status === "uploaded") && (
+                  <Button size="sm" variant="outline" onClick={() => analyse(d.id).then(refresh, (e) => { emitAiLimit(e); toast.error(message(e.message)); refresh(); })}>
+                    {d.processing_status === "failed" ? tr("إعادة") : tr("تحليل الملف")}
                   </Button>
                 )}
               </span>
