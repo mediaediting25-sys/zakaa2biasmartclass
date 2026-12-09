@@ -79,33 +79,44 @@ export const deleteAccount = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => z.object({ userId: z.string().uuid() }).parse(input))
   .handler(async ({ data, context }): Promise<DeleteAccountResult> => {
     const approver = await context.supabase.rpc("is_deletion_approver");
-    if (approver.error || approver.data !== true) return { ok: false, reason: "forbidden" };
+    if (approver.error || approver.data !== true)
+      return { ok: false, reason: "forbidden", debug: `approver: ${approver.error?.message ?? "returned false"}` };
 
     const { deletionEnabled, runDeletionJob } = await import("@/server/account-deletion.server");
     // The job only runs for accounts the feature flag allows; say so instead of failing later inside the job.
     if (!deletionEnabled(process.env, data.userId))
       return { ok: false, reason: "disabled", debug: deletionEnvProbe(process.env as Record<string, string | undefined>) };
 
+    type RpcError = { message?: string; code?: string; details?: string; hint?: string };
     const call = context.supabase as unknown as {
-      rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
+      rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: RpcError | null }>;
     };
-    const started = await call.rpc("admin_delete_account", { _user_id: data.userId });
+    const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+    const rpcDebug = (e: RpcError) =>
+      `rpc: ${e.message ?? ""}${e.code ? ` | code=${e.code}` : ""}${e.details ? ` | details=${e.details}` : ""}${e.hint ? ` | hint=${e.hint}` : ""}`;
+
+    let started: { data: unknown; error: RpcError | null };
+    try {
+      started = await call.rpc("admin_delete_account", { _user_id: data.userId });
+    } catch (e) {
+      return { ok: false, reason: "failed", debug: `rpc throw: ${errText(e)}` };
+    }
     if (started.error) {
       const message = started.error.message ?? "";
       for (const reason of ["admin_needs_owner", "has_courses", "has_classes", "has_audit_links", "not_found", "self", "owner"] as const) {
-        if (message.includes(reason)) return { ok: false, reason };
+        if (message.includes(reason)) return { ok: false, reason, debug: rpcDebug(started.error) };
       }
-      return { ok: false, reason: /forbidden/i.test(message) ? "forbidden" : "failed" };
+      return { ok: false, reason: /forbidden/i.test(message) ? "forbidden" : "failed", debug: rpcDebug(started.error) };
     }
 
     const jobId = typeof started.data === "string" ? started.data : "";
-    if (!jobId) return { ok: false, reason: "failed" };
+    if (!jobId) return { ok: false, reason: "failed", debug: `no job id returned: ${JSON.stringify(started.data)}` };
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const outcome = await runDeletionJob(
-      supabaseAdmin as unknown as DbLike,
-      jobId,
-      process.env,
-    ).catch(() => ({ phase: "unknown" as const }));
-    return { ok: true, phase: outcome.phase, note: "note" in outcome ? outcome.note : undefined };
+    try {
+      const outcome = await runDeletionJob(supabaseAdmin as unknown as DbLike, jobId, process.env);
+      return { ok: true, phase: outcome.phase, note: "note" in outcome ? outcome.note : undefined };
+    } catch (e) {
+      return { ok: false, reason: "failed", debug: `job throw: ${errText(e)}` };
+    }
   });
