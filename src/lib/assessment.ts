@@ -89,6 +89,16 @@ export function batchReadyForPublication<Q extends { status: string }>(questions
   return included.length > 0 && included.every(q => ["approved", "published"].includes(q.status) && !hasIssues(q));
 }
 
+/** A model reply that does not match its schema is a provider problem, not the teacher's, so it is reported in Arabic. */
+export function parseModelReply<T extends z.ZodTypeAny>(schema: T, raw: unknown, step: string): z.infer<T> {
+  try {
+    return schema.parse(raw);
+  } catch (error) {
+    console.error(`AI reply rejected (${step})`, error);
+    throw new Error("رد غير مكتمل من مزوّد الذكاء الاصطناعي، فلم يُحفظ شيء. أعد المحاولة");
+  }
+}
+
 export function distributeQuestionCount(count: number, lessonIds: string[]) {
   if (!lessonIds.length) return [];
   return lessonIds.slice(0, count).map((lessonId, index, selected) => ({
