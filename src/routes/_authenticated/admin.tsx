@@ -52,6 +52,7 @@ function AdminPage() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [tab, setTab] = useState("overview");
+  const [roleEditor, setRoleEditor] = useState<string | null>(null);
   const updateBlock = useServerFn(setAccountBlocked);
   const labels = { admin: tr("مدير"), teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر") };
   const sectionLabels: Record<AdministrativePermission, string> = {
@@ -180,12 +181,10 @@ function AdminPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {managedRoles.map(role => {
-            const granted = u.roles.includes(role);
-            return <Button key={role} size="sm" variant={granted ? "default" : "outline"} aria-pressed={granted} disabled={!manageRoles || change.isPending || blocking.isPending || sections.isPending || !canManageRoles(access.data === true, u, role, mine.includes("general_admin")) || (granted && u.roles.length === 1)} onClick={() => {
-              if (window.confirm(tr("تأكيد تغيير صلاحيات هذا المستخدم؟"))) change.mutate({ id: u.user_id, role, grant: !granted });
-            }}>{labels[role]}</Button>;
-          })}
+          {u.roles.length
+            ? u.roles.map(role => <span key={role} className="rounded-full bg-primary/15 px-2 py-0.5 text-xs font-bold text-primary">{labels[role as keyof typeof labels] ?? role}</span>)
+            : <span className="text-xs text-muted-foreground">{tr("بدون دور")}</span>}
+          {manageRoles && <Button size="sm" variant="outline" aria-expanded={roleEditor === u.user_id} onClick={() => setRoleEditor(roleEditor === u.user_id ? null : u.user_id)}>{tr("تعديل الأدوار")}</Button>}
           {manageUsers && user && canManageBlock(access.data === true, user.id, u) && <Button
             size="sm"
             variant={u.is_blocked ? "outline" : "destructive"}
@@ -200,6 +199,15 @@ function AdminPage() {
             {tr(u.is_blocked ? "إلغاء الحظر" : "حظر")}
           </Button>}
         </div>
+        {manageRoles && roleEditor === u.user_id && <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3">
+          <span className="text-sm font-semibold">{tr("الأدوار")}</span>
+          {managedRoles.map(role => {
+            const granted = u.roles.includes(role);
+            return <Button key={role} size="sm" variant={granted ? "default" : "outline"} aria-pressed={granted} disabled={change.isPending || blocking.isPending || sections.isPending || !canManageRoles(access.data === true, u, role, mine.includes("general_admin")) || (granted && u.roles.length === 1)} onClick={() => {
+              if (window.confirm(tr("تأكيد تغيير صلاحيات هذا المستخدم؟"))) change.mutate({ id: u.user_id, role, grant: !granted });
+            }}>{labels[role]}</Button>;
+          })}
+        </div>}
         {(access.data || mine.includes("general_admin")) && u.roles.includes("admin") && !u.is_owner && <fieldset className="w-full border-t border-border pt-4">
           <legend className="px-2 text-sm font-semibold">{tr("الأقسام الإدارية")}</legend>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{administrativePermissions.map(permission => {
