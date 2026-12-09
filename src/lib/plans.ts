@@ -22,7 +22,7 @@ export const PLANS = [
       features: [
         "مقرر واحد فقط",
         "حتى 10 طلاب",
-        "ملف PDF واحد بالذكاء الاصطناعي شهريًا",
+        "تجربة الذكاء الاصطناعي: كتاب كامل + طقم أسئلة + عرض",
         "تقارير أساسية",
       ],
     },
@@ -30,7 +30,7 @@ export const PLANS = [
       name: "Starter",
       blurb: "Try the full platform before subscribing",
       cta: "Start free",
-      features: ["1 course only", "Up to 10 students", "1 AI PDF per month", "Basic reports"],
+      features: ["1 course only", "Up to 10 students", "AI trial: one full book + one quiz set + one presentation", "Basic reports"],
     },
   },
   {
