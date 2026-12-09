@@ -18,6 +18,7 @@ type Table = {
   select: (columns?: string) => { eq: (column: string, value: string) => SelectOne<Row> };
   update: (values: Row) => { eq: (column: string, value: string) => Promise<{ error: QueryError }> };
   upsert: (values: Row) => Promise<{ error: QueryError }>;
+  insert: (values: Row) => Promise<{ error: QueryError }>;
 };
 
 const admin = supabaseAdmin as unknown as {
@@ -102,8 +103,12 @@ export async function createAccountWithCode(input: RegisterInput): Promise<Regis
   };
 }
 
-/** The admin answers a reset request with a one-time temporary password he sends on WhatsApp. */
-export async function issueResetCode(requestId: string): Promise<{ code: string; name: string | null; phone: string }> {
+/**
+ * The admin answers a reset request with a one-time temporary password he sends on WhatsApp.
+ * Every generated code is recorded first in password_reset_audit (who, for which account, when);
+ * if that record cannot be written, the account is left untouched. The password itself is never stored.
+ */
+export async function issueResetCode(requestId: string, actorId: string): Promise<{ code: string; name: string | null; phone: string }> {
   const { data: request, error } = await admin.from("reset_requests").select("id,phone,status").eq("id", requestId).maybeSingle();
   if (error || !request) throw new Error("request_not_found");
   if (String(request["status"]) !== "pending") throw new Error("request_not_pending");
@@ -111,6 +116,14 @@ export async function issueResetCode(requestId: string): Promise<{ code: string;
 
   const { data: profile } = await admin.from("profiles").select("id,full_name").eq("phone", phone).maybeSingle();
   if (!profile?.["id"]) throw new Error("no_account");
+
+  const audited = await admin.from("password_reset_audit").insert({
+    actor_id: actorId,
+    target_user_id: String(profile["id"]),
+    request_id: requestId,
+    phone,
+  });
+  if (audited.error) throw new Error("audit_failed");
 
   const code = tempPassword();
   const changed = await admin.auth.admin.updateUserById(String(profile["id"]), { password: code });
