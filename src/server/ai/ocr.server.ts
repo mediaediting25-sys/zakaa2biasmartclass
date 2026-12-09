@@ -8,7 +8,7 @@ const MAX_OCR_PAGES = 200;
 // Base64 adds about a third, so the binary budget is 3/4 of that, minus room for the JSON envelope.
 const MAX_PDF_BYTES = Math.floor((MAX_INLINE_BASE64 * 3) / 4) - 200_000; // ~5.8 MB per request
 
-type Page = { page: number; text: string };
+type Page = { page: number; text: string; needsOcr?: boolean };
 
 function toBase64(bytes: Uint8Array) {
   let bin = "";
@@ -33,16 +33,29 @@ const SCHEMA = {
   },
 };
 
-/** Fills text for pages with almost no text layer. Never silently skips unprocessed pages. */
+/** Fills text for pages with almost no text layer, and re-reads pages whose own text layer came out with reversed ligatures. Never silently skips unprocessed pages. */
 export async function ocrScannedPages(bytes: Uint8Array, pages: Page[]) {
   const warnings: string[] = [];
-  const targets = pages.filter((p) => p.text.replace(/\s/g, "").length < 20);
-  if (!targets.length) return { pages, warnings };
-  if (targets.length > MAX_OCR_PAGES)
+  const isEmpty = (p: Page) => p.text.replace(/\s/g, "").length < 20;
+  const empty = pages.filter(isEmpty);
+  // A page flagged for reversed ligatures still has text, so it can never fail the upload: only empty pages can.
+  const transposed = pages.filter((p) => !isEmpty(p) && p.needsOcr);
+  if (empty.length > MAX_OCR_PAGES)
     throw new AiError(
-      `الملف فيه ${targets.length} صفحة مصورة والحد الأقصى 200 صفحة في المرة الواحدة. قسّم الكتاب إلى جزأين وارفع كل جزء لوحده`,
+      `الملف فيه ${empty.length} صفحة مصورة والحد الأقصى 200 صفحة في المرة الواحدة. قسّم الكتاب إلى جزأين وارفع كل جزء لوحده`,
       413,
     );
+  const room = Math.max(0, MAX_OCR_PAGES - empty.length);
+  const targets = [...empty, ...transposed.slice(0, room)];
+  if (transposed.length)
+    warnings.push(
+      `${transposed.length} صفحة نصّها جوه الملف نفسه حروفه مقلوبة (زي «املواقع» بدل «المواقع»)، فبتتقري من صور الصفحات بدل النص. لو الملف ده تصدير قديم، الأفضل تصدّره تاني PDF من Word.`,
+    );
+  if (transposed.length > room)
+    warnings.push(
+      `سيبت ${transposed.length - room} صفحة بنصّها الأصلي لأنها فوق حد القراءة (${MAX_OCR_PAGES} صفحة في المرة). قسّم الكتاب لو محتاج تصحّحها كلها.`,
+    );
+  if (!targets.length) return { pages, warnings };
   const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
   const provider = getProvider();
 
@@ -143,7 +156,8 @@ export async function ocrScannedPages(bytes: Uint8Array, pages: Page[]) {
     const missing: number[] = [];
     for (let i = 0; i < batch.length; i++) {
       const text = got.get(i + 1);
-      if (typeof text === "string") batch[i]!.text = text;
+      // An empty answer must not wipe text the page already had: a reversed-ligature page keeps its own text as a fallback.
+      if (typeof text === "string" && text.trim()) batch[i]!.text = text;
       else missing.push(batch[i]!.page);
     }
     if (missing.length) {
