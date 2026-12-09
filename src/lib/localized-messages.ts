@@ -1,4 +1,5 @@
 import type { Locale } from "./i18n";
+import { stripAiLimit } from "./ai-limit";
 
 // Fixed system wording only; names, answers, source quotes and teacher comments stay unchanged.
 const phrases: Record<string, string> = {
@@ -47,7 +48,8 @@ const phrases: Record<string, string> = {
   "هدف/أهداف": "objectives"
 };
 
-export function localizeMessage(locale: Locale, text: string) {
+export function localizeMessage(locale: Locale, rawText: string) {
+  const text = stripAiLimit(rawText);
   if (locale !== "en") return text;
   if (phrases[text]) return phrases[text];
   let result = text;
