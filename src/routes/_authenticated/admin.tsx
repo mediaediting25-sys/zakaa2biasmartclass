@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Ban, RotateCcw, ShieldCheck, Users, Search } from "lucide-react";
+import { Ban, Copy, RotateCcw, ShieldCheck, Users, Search } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminGroups } from "@/components/AdminGroups";
@@ -26,6 +26,11 @@ import { administrativePermissions, canUseAdminSection, canGrantPermission, canM
 import { untyped } from "@/lib/center-catalog";
 import { setAccountBlocked } from "@/lib/admin.functions";
 import { useI18n } from "@/lib/i18n";
+
+type AdminAccountRow = {
+  user_id: string; full_name: string | null; email: string | null; phone: string | null;
+  roles: string[]; is_owner: boolean; is_blocked: boolean;
+};
 
 export const Route = createFileRoute("/_authenticated/admin")({
   head: () => ({ meta: [
@@ -112,7 +117,14 @@ function AdminPage() {
     },
     onError: () => toast.error(tr("تعذر تغيير حالة الحظر")),
   });
-  const rows = (users.data ?? []).filter(u => `${u.full_name ?? ""} ${u.email ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (filter === "all" || u.roles.includes(filter)));
+  const accounts = (users.data ?? []) as AdminAccountRow[];
+  const rows = accounts.filter(u => `${u.full_name ?? ""} ${u.email ?? ""} ${u.phone ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (filter === "all" || u.roles.includes(filter)));
+  // One tap to copy: the admin pastes the number straight into WhatsApp.
+  const copyPhone = async (phone: string | null) => {
+    if (!phone) return;
+    try { await navigator.clipboard.writeText(phone); toast.success(tr("تم نسخ الرقم")); }
+    catch { toast.error(tr("انسخ الرقم بإيدك")); }
+  };
 
   const ready = !access.isPending && !access.isError && !permissions.isPending && !permissions.isError && !!user;
   const tabs: { id: string; label: string }[] = !ready ? [] : [
@@ -154,13 +166,18 @@ function AdminPage() {
         {access.data && <span className="font-bold text-primary">{tr("مالك المنصة")}</span>}
       </div>
       <div className="admin-toolbar surface mb-6 flex flex-wrap gap-3 p-3">
-        <label className="relative min-w-0 flex-1"><Search className="absolute start-3 top-3 size-4 text-muted-foreground" /><Input className="ps-10" aria-label={tr("البحث بالاسم أو البريد")} placeholder={tr("البحث بالاسم أو البريد")} value={search} onChange={e => setSearch(e.target.value)} /></label>
+        <label className="relative min-w-0 flex-1"><Search className="absolute start-3 top-3 size-4 text-muted-foreground" /><Input className="ps-10" aria-label={tr("البحث بالاسم أو البريد أو الموبايل")} placeholder={tr("البحث بالاسم أو البريد أو الموبايل")} value={search} onChange={e => setSearch(e.target.value)} /></label>
         <select aria-label={tr("الصلاحية")} className="rounded-md border border-input px-3" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">{tr("الكل")}</option>{managedRoles.map(r => <option key={r} value={r}>{labels[r]}</option>)}</select>
       </div>
       <div className="space-y-3">{rows.map(u => <article key={u.user_id} className="admin-user-row surface flex flex-wrap items-center justify-between gap-4 p-4">
         <div className="min-w-0">
           <h2 className="font-semibold">{u.full_name || tr("مستخدم")}{u.is_owner && <span className="ms-3 text-sm text-primary">{tr("مالك المنصة")}</span>}{u.is_blocked && <span className="ms-3 text-sm text-destructive">{tr("محظور")}</span>}</h2>
           <p dir="ltr" className="break-all text-sm text-muted-foreground">{u.email}</p>
+          <p className="mt-1 flex items-center gap-1 text-sm text-muted-foreground">
+            <span dir="ltr" className="font-mono">{u.phone || tr("بدون رقم")}</span>
+            {u.phone && <button type="button" onClick={() => copyPhone(u.phone)} aria-label={tr("نسخ رقم الموبايل")} title={tr("نسخ رقم الموبايل")}
+              className="rounded p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><Copy className="size-3.5" /></button>}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {managedRoles.map(role => {
