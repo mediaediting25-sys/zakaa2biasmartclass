@@ -6,7 +6,7 @@ import { requireTeacherAccess } from "./teacher-access";
 import { PRESENTATION_STYLES } from "./presentation-styles";
 
 export const saveCoursePlan = createServerFn({ method: "POST" }).middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ courseId: z.string().uuid(), start: z.string().date(), end: z.string().date(), perPeriod: z.number().int().min(1).max(30), period: z.enum(["week", "month"]), reviewPerUnit: z.boolean() }).refine(d => d.end >= d.start && d.perPeriod <= (d.period === "week" ? 7 : 30), "Invalid plan dates or frequency").parse(d))
+  .inputValidator((d: unknown) => z.object({ courseId: z.string().uuid(), start: z.string().date(), end: z.string().date(), perPeriod: z.number().int().min(1).max(30), period: z.enum(["week", "month"]), reviewPerUnit: z.boolean() }).refine(d => d.end >= d.start && d.perPeriod <= (d.period === "week" ? 7 : 30), "راجع تواريخ الخطة وعدد الحصص في الأسبوع").parse(d))
   .handler(async ({ data, context }) => {
     const { data: allowed, error } = await context.supabase.rpc("is_course_teacher", { _course_id: data.courseId });
     if (error || !allowed) throw new Error("غير مصرح");
@@ -92,7 +92,7 @@ const termShape = z.object({
   sessionMinutes: z.number().int().min(15).max(480),
   reviewPerUnit: z.boolean(),
   unitIds: z.array(z.string().uuid()).max(200),
-}).refine((d) => d.end >= d.start && d.perPeriod <= (d.period === "week" ? 7 : 30), "Invalid plan dates or frequency");
+}).refine((d) => d.end >= d.start && d.perPeriod <= (d.period === "week" ? 7 : 30), "راجع تواريخ الخطة وعدد الحصص في الأسبوع");
 
 const infoShape = z.object({
   groupName: z.string().trim().max(80),
