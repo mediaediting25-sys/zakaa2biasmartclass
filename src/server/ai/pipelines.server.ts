@@ -428,32 +428,32 @@ function coerceQuestion(raw: unknown): unknown {
     true_false: "true_false", fill: "fill_blank", "fill-blank": "fill_blank", fill_blank: "fill_blank",
     blank: "fill_blank", short: "short_answer", "short-answer": "short_answer", short_answer: "short_answer",
   };
-  if (typeof q.kind === "string") q.kind = kinds[q.kind.trim().toLowerCase()] ?? q.kind.trim().toLowerCase();
-  const answer = q.correct_answer;
-  if (answer && typeof answer === "object") q.correct_answer = String((answer as { value?: unknown }).value ?? "");
-  if (typeof q.correct_answer === "number") q.correct_answer = String(q.correct_answer);
-  if (typeof q.accepted_answers === "string") q.accepted_answers = q.accepted_answers.trim() ? [q.accepted_answers] : [];
-  if (!Array.isArray(q.accepted_answers)) q.accepted_answers = [];
-  if (typeof q.options === "string") {
-    const text = q.options.trim();
+  if (typeof q["kind"] === "string") q["kind"] = kinds[q["kind"].trim().toLowerCase()] ?? q["kind"].trim().toLowerCase();
+  const answer = q["correct_answer"];
+  if (answer && typeof answer === "object") q["correct_answer"] = String((answer as { value?: unknown }).value ?? "");
+  if (typeof q["correct_answer"] === "number") q["correct_answer"] = String(q["correct_answer"]);
+  if (typeof q["accepted_answers"] === "string") q["accepted_answers"] = q["accepted_answers"].trim() ? [q["accepted_answers"]] : [];
+  if (!Array.isArray(q["accepted_answers"])) q["accepted_answers"] = [];
+  if (typeof q["options"] === "string") {
+    const text = q["options"].trim();
     let parsed: unknown;
     try { parsed = JSON.parse(text); } catch { parsed = undefined; }
-    q.options = Array.isArray(parsed) ? parsed : text ? text.split(/\s*[|،,]\s*/).filter(Boolean) : [];
+    q["options"] = Array.isArray(parsed) ? parsed : text ? text.split(/\s*[|،,]\s*/).filter(Boolean) : [];
   }
-  if (!Array.isArray(q.options)) q.options = [];
-  q.options = (q.options as unknown[]).map(o => (typeof o === "string" ? o : String((o as { text?: unknown })?.text ?? o)));
+  if (!Array.isArray(q["options"])) q["options"] = [];
+  q["options"] = (q["options"] as unknown[]).map(o => (typeof o === "string" ? o : String((o as { text?: unknown })?.text ?? o)));
   const difficulties: Record<string, string> = {
     easy: "easy", simple: "easy", medium: "medium", moderate: "medium", normal: "medium",
     hard: "challenge", difficult: "challenge", challenge: "challenge",
   };
-  q.difficulty = typeof q.difficulty === "string" ? difficulties[q.difficulty.trim().toLowerCase()] ?? "medium" : "medium";
-  const confidence = typeof q.confidence === "string" ? Number(q.confidence) : q.confidence;
-  q.confidence = typeof confidence === "number" && Number.isFinite(confidence) ? Math.min(1, Math.max(0, confidence)) : 0.7;
-  if (typeof q.source_page === "string") {
-    const page = Number(q.source_page);
-    q.source_page = Number.isFinite(page) ? Math.trunc(page) : null;
+  q["difficulty"] = typeof q["difficulty"] === "string" ? difficulties[q["difficulty"].trim().toLowerCase()] ?? "medium" : "medium";
+  const confidence = typeof q["confidence"] === "string" ? Number(q["confidence"]) : q["confidence"];
+  q["confidence"] = typeof confidence === "number" && Number.isFinite(confidence) ? Math.min(1, Math.max(0, confidence)) : 0.7;
+  if (typeof q["source_page"] === "string") {
+    const page = Number(q["source_page"]);
+    q["source_page"] = Number.isFinite(page) ? Math.trunc(page) : null;
   }
-  if (q.source_page === undefined) q.source_page = null;
+  if (q["source_page"] === undefined) q["source_page"] = null;
   for (const key of ["stem", "explanation", "skill", "source_quote"] as const) {
     if (typeof q[key] !== "string") q[key] = q[key] === undefined || q[key] === null ? "" : String(q[key]);
   }
