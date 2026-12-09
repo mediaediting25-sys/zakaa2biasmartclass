@@ -63,7 +63,7 @@ async function viewerFor(m: Material): Promise<Viewer | null> {
     return { kind: "frame", src: e.src, external: m.link_url, ...(e.known ? {} : { note: "link" }) };
   }
   if (!m.storage_path) return null;
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 180);
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(m.storage_path, 600);
   if (error) { toast.error(error.message); return null; }
   const url = data.signedUrl;
   const name = (m.file_name ?? m.storage_path).toLowerCase();
