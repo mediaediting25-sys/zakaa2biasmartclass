@@ -81,6 +81,8 @@ export function AdminInvites({ isOwner, mine }: { isOwner: boolean; mine: string
   const [adminNote, setAdminNote] = useState("");
   const [freshAdmin, setFreshAdmin] = useState<string[]>([]);
   const [resetCodes, setResetCodes] = useState<Record<string, string>>({});
+  const [codeFilter, setCodeFilter] = useState<"free" | "used" | "expired" | "revoked" | "all">("free");
+  const [codeSearch, setCodeSearch] = useState("");
 
   const codes = useQuery({
     queryKey: ["admin-invite-codes"],
@@ -175,6 +177,25 @@ export function AdminInvites({ isOwner, mine }: { isOwner: boolean; mine: string
 
   const pending = (requests.data ?? []).filter((r) => r.status === "pending");
 
+  // Codes list: newest 300 come from admin_invite_codes(); the filter and search run on those rows.
+  const allCodes = codes.data ?? [];
+  const codeCounts = {
+    free: allCodes.filter((r) => stateOf(r) === "free").length,
+    used: allCodes.filter((r) => stateOf(r) === "used").length,
+    expired: allCodes.filter((r) => stateOf(r) === "expired").length,
+    revoked: allCodes.filter((r) => stateOf(r) === "revoked").length,
+    all: allCodes.length,
+  };
+  const bare = (s: string) => s.replace(/[^0-9a-zA-Z]/g, "").toUpperCase();
+  const needle = codeSearch.trim().toLowerCase();
+  const visibleCodes = allCodes.filter((row) => {
+    if (codeFilter !== "all" && stateOf(row) !== codeFilter) return false;
+    if (!needle) return true;
+    return bare(row.code).includes(bare(needle))
+      || (row.label ?? "").toLowerCase().includes(needle)
+      || (row.used_by_name ?? "").toLowerCase().includes(needle);
+  });
+
   return (
     <div className="space-y-8">
       <section className="surface p-5">
@@ -216,8 +237,17 @@ export function AdminInvites({ isOwner, mine }: { isOwner: boolean; mine: string
           </div>
         )}
         <div className="mt-5 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {([["free", "متاح"], ["used", "مستخدم"], ["expired", "منتهي"], ["revoked", "ملغي"], ["all", "الكل"]] as const).map(([key, label]) => (
+              <button key={key} type="button" onClick={() => setCodeFilter(key)} aria-pressed={codeFilter === key}
+                className={"rounded-full border px-3 py-1 text-xs font-bold transition-colors " + (codeFilter === key ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground")}>
+                {tr(label)} <span className="opacity-70">({codeCounts[key]})</span>
+              </button>
+            ))}
+            <Input className="ms-auto w-full sm:w-64" value={codeSearch} onChange={(e) => setCodeSearch(e.target.value)} placeholder={tr("ابحث بالكود أو الملاحظة أو اسم من استخدمه")} />
+          </div>
           {codes.isPending && <p role="status">{tr("جارٍ التحميل…")}</p>}
-          {(codes.data ?? []).map((row) => {
+          {visibleCodes.map((row) => {
             const s = stateOf(row);
             return (
               <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
@@ -242,7 +272,8 @@ export function AdminInvites({ isOwner, mine }: { isOwner: boolean; mine: string
               </div>
             );
           })}
-          {codes.data && !codes.data.length && <p className="text-muted-foreground">{tr("لسه مفيش أكواد معلمين.")}</p>}
+          {codes.data && !allCodes.length && <p className="text-muted-foreground">{tr("لسه مفيش أكواد.")}</p>}
+          {codes.data && allCodes.length > 0 && !visibleCodes.length && <p className="text-muted-foreground">{tr("مفيش أكواد مطابقة للفلتر ده.")}</p>}
         </div>
       </section>
 
