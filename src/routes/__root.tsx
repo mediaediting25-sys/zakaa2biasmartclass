@@ -17,6 +17,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { AiLimitDialog } from "@/components/AiLimitDialog";
 import { IntroSplash } from "@/components/IntroSplash";
 import { InstallPromptProvider } from "@/components/InstallPromptProvider";
+import { ZekoWidget } from "@/components/ZekoPanel";
 import { supabase } from "@/integrations/supabase/client";
 
 function NotFoundComponent() {
@@ -157,6 +158,7 @@ function RootComponent() {
         <Toaster position="top-center" />
         <AiLimitDialog />
         <IntroSplash />
+        <ZekoWidget />
         </InstallPromptProvider>
       </I18nProvider>
     </QueryClientProvider>
