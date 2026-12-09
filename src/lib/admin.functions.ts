@@ -44,7 +44,29 @@ export type DeleteAccountReason =
   | "has_courses" | "has_classes" | "has_audit_links" | "disabled" | "failed";
 export type DeleteAccountResult =
   | { ok: true; phase: string; note?: string | undefined }
-  | { ok: false; reason: DeleteAccountReason };
+  | { ok: false; reason: DeleteAccountReason; debug?: string | undefined };
+
+/**
+ * TEMPORARY - diagnosis only, remove after the flag check. Reports what the deployed server actually sees for the
+ * deletion flag, without printing any secret: whether the variable exists, its exact JSON, its length, and how many
+ * variables the runtime hands the server at all.
+ */
+function deletionEnvProbe(env: Record<string, string | undefined>): string {
+  const raw = env["ACCOUNT_DELETION_ENABLED"];
+  const testList = env["ACCOUNT_DELETION_TEST_USER_IDS"];
+  const keys = Object.keys(env);
+  return [
+    `flag=${raw === undefined ? "absent" : JSON.stringify(raw)}`,
+    `len=${raw?.length ?? 0}`,
+    `trimmedTrue=${raw?.trim() === "true"}`,
+    `testList=${testList === undefined ? "absent" : "present"}`,
+    `envKeys=${keys.length}`,
+    `deletionKeys=${keys.filter((k) => k.includes("DELETION")).join("|") || "none"}`,
+    `supabaseUrl=${env["SUPABASE_URL"] ? "yes" : "no"}`,
+    `nodeEnv=${env["NODE_ENV"] ?? "none"}`,
+    `process=${typeof process}`,
+  ].join(" · ");
+}
 
 /**
  * Deletes an account for good. Only the platform owner or a general admin gets past is_deletion_approver(), and the
@@ -61,7 +83,8 @@ export const deleteAccount = createServerFn({ method: "POST" })
 
     const { deletionEnabled, runDeletionJob } = await import("@/server/account-deletion.server");
     // The job only runs for accounts the feature flag allows; say so instead of failing later inside the job.
-    if (!deletionEnabled(process.env, data.userId)) return { ok: false, reason: "disabled" };
+    if (!deletionEnabled(process.env, data.userId))
+      return { ok: false, reason: "disabled", debug: deletionEnvProbe(process.env as Record<string, string | undefined>) };
 
     const call = context.supabase as unknown as {
       rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ data: unknown; error: { message?: string } | null }>;
