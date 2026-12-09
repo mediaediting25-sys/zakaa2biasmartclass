@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useState } from "react";
-import { Ban, Copy, RotateCcw, ShieldCheck, Users, Search } from "lucide-react";
+import { Ban, Copy, RotateCcw, ShieldCheck, Users, Search, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { AdminGroups } from "@/components/AdminGroups";
@@ -20,11 +20,12 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSession } from "@/hooks/useSession";
 import { supabase } from "@/integrations/supabase/client";
 import { administrativePermissions, canUseAdminSection, canGrantPermission, canManageBlock, canManageRoles, managedRoles, type AdministrativePermission } from "@/lib/admin";
 import { untyped } from "@/lib/center-catalog";
-import { setAccountBlocked } from "@/lib/admin.functions";
+import { deleteAccount, setAccountBlocked } from "@/lib/admin.functions";
 import { useI18n } from "@/lib/i18n";
 
 type AdminAccountRow = {
@@ -53,6 +54,9 @@ function AdminPage() {
   const [filter, setFilter] = useState("all");
   const [tab, setTab] = useState("overview");
   const [roleEditor, setRoleEditor] = useState<string | null>(null);
+  const [toDelete, setToDelete] = useState<AdminAccountRow | null>(null);
+  const [deleteMsg, setDeleteMsg] = useState<string | null>(null);
+  const removeAccount = useServerFn(deleteAccount);
   const updateBlock = useServerFn(setAccountBlocked);
   const labels = { admin: tr("مدير"), teacher: tr("معلم"), student: tr("طالب"), parent: tr("ولي أمر") };
   const sectionLabels: Record<AdministrativePermission, string> = {
@@ -118,7 +122,42 @@ function AdminPage() {
     },
     onError: () => toast.error(tr("تعذر تغيير حالة الحظر")),
   });
+  const deleting = useMutation({
+    mutationFn: (userId: string) => removeAccount({ data: { userId } }),
+    onSuccess: async (result) => {
+      if (result.ok && result.phase === "cleaned") {
+        setToDelete(null);
+        setDeleteMsg(null);
+        await qc.invalidateQueries({ queryKey: ["admin-users"] });
+        toast.success(tr("تم حذف الحساب نهائيًا"));
+        return;
+      }
+      if (result.ok && result.phase === "needs_storage_review") {
+        setDeleteMsg(tr("الحساب عنده ملفات مرفوعة، فلازم مراجعة قبل الحذف. محصلش أي تغيير."));
+        return;
+      }
+      if (result.ok) {
+        setDeleteMsg(tr("بدأ الحذف ولسه مكملش. جرّب تاني بعد شوية، أو من زرار «تنظيف المعلّق» فوق."));
+        return;
+      }
+      const reasons: Record<string, string> = {
+        owner: "حساب مالك المنصة مش بيتحذف.",
+        admin_needs_owner: "حذف حساب مدير يحتاج مالك المنصة نفسه.",
+        has_courses: "الحساب عنده مقررات. انقلها أو امسحها الأول، أو استخدم «حظر». ",
+        has_classes: "الحساب عنده فصول. انقلها أو امسحها الأول، أو استخدم «حظر». ",
+        has_audit_links: "الحساب مسجل في سجلات اشتراكات أو مراجعات، فمينفعش يتحذف. استخدم «حظر». ",
+        self: "مش ممكن تحذف حسابك انت.",
+        not_found: "الحساب مش موجود خلاص.",
+        forbidden: "الحذف للمالك والمدير العام بس.",
+        disabled: "الحذف مش مفعّل في إعدادات المنصة دلوقتي.",
+        failed: "تعذر الحذف. حاول تاني.",
+      };
+      setDeleteMsg(tr(reasons[result.reason] ?? "تعذر الحذف. حاول تاني."));
+    },
+    onError: () => setDeleteMsg(tr("تعذر الحذف. حاول تاني.")),
+  });
   const accounts = (users.data ?? []) as AdminAccountRow[];
+  const canDeleteAccounts = access.data === true || mine.includes("general_admin");
   const rows = accounts.filter(u => `${u.full_name ?? ""} ${u.email ?? ""} ${u.phone ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (filter === "all" || u.roles.includes(filter)));
   // One tap to copy: the admin pastes the number straight into WhatsApp.
   const copyPhone = async (phone: string | null) => {
@@ -198,6 +237,16 @@ function AdminPage() {
             {u.is_blocked ? <RotateCcw className="size-4" /> : <Ban className="size-4" />}
             {tr(u.is_blocked ? "إلغاء الحظر" : "حظر")}
           </Button>}
+          {canDeleteAccounts && user && u.user_id !== user.id && !u.is_owner && <Button
+            size="sm"
+            variant="outline"
+            className="text-destructive"
+            disabled={deleting.isPending || blocking.isPending}
+            onClick={() => { setDeleteMsg(null); setToDelete(u); }}
+          >
+            <Trash2 className="size-4" />
+            {tr("حذف")}
+          </Button>}
         </div>
         {manageRoles && roleEditor === u.user_id && <div className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-3">
           <span className="text-sm font-semibold">{tr("الأدوار")}</span>
@@ -231,5 +280,19 @@ function AdminPage() {
     {ready && user && visibleSections.includes("subjects") && <div className={activeTab === "subjects" ? "" : "hidden"}><SubjectManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("centers") && <div className={activeTab === "centers" ? "" : "hidden"}><CenterManager userId={user.id} /></div>}
     {ready && user && visibleSections.includes("messages") && <div className={activeTab === "messages" ? "" : "hidden"}><MessagesManager userId={user.id} /></div>}
+    <Dialog open={!!toDelete} onOpenChange={(open) => { if (!open) { setToDelete(null); setDeleteMsg(null); } }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{tr("حذف الحساب نهائيًا")}</DialogTitle>
+          <DialogDescription>{toDelete ? `${toDelete.full_name || tr("مستخدم")}${toDelete.phone ? ` · ${toDelete.phone}` : ""}` : ""}</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">{tr("الحذف نهائي ومش هينفع ترجعه: الحساب هيتقفل، ويتشال من الدخول والبروفايل والأدوار، وبيتسجل في سجل المغادرين. الحسابات اللي عليها مقررات أو فصول أو سجلات مش هتتحذف، وهنقولك السبب — استخدم «حظر» بدلها.")}</p>
+        {deleteMsg && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">{deleteMsg}</p>}
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => { setToDelete(null); setDeleteMsg(null); }}>{tr("إلغاء")}</Button>
+          <Button variant="destructive" disabled={deleting.isPending} onClick={() => toDelete && deleting.mutate(toDelete.user_id)}>{tr("حذف نهائي")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   </AppShell>;
 }
