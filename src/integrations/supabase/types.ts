@@ -393,6 +393,52 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_credit_grants: {
+        Row: {
+          created_at: string
+          granted_by: string | null
+          id: string
+          note: string
+          source: string
+          teacher_id: string
+          units: number
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          granted_by?: string | null
+          id?: string
+          note?: string
+          source: string
+          teacher_id: string
+          units: number
+        }
+        Update: {
+          created_at?: string
+          granted_by?: string | null
+          id?: string
+          note?: string
+          source?: string
+          teacher_id?: string
+          units?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_credit_grants_granted_by_fkey"
+            columns: ["granted_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_credit_grants_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_feedback: {
         Row: {
           course_id: string
@@ -505,6 +551,57 @@ export type Database = {
             columns: ["document_id"]
             isOneToOne: false
             referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_usage_events: {
+        Row: {
+          created_at: string
+          credit_units: number
+          id: string
+          kind: string
+          plan_id: string
+          plan_units: number
+          ref: string
+          refunded_at: string | null
+          teacher_id: string
+          units: number
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          credit_units: number
+          id?: string
+          kind: string
+          plan_id: string
+          plan_units: number
+          ref?: string
+          refunded_at?: string | null
+          teacher_id: string
+          units: number
+          window_start: string
+        }
+        Update: {
+          created_at?: string
+          credit_units?: number
+          id?: string
+          kind?: string
+          plan_id?: string
+          plan_units?: number
+          ref?: string
+          refunded_at?: string | null
+          teacher_id?: string
+          units?: number
+          window_start?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_usage_events_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -903,6 +1000,39 @@ export type Database = {
           title?: string | null
         }
         Relationships: []
+      }
+      course_groups: {
+        Row: {
+          course_id: string
+          created_at: string
+          id: string
+          name: string
+          position: number
+        }
+        ComputedFields: never
+        Insert: {
+          course_id: string
+          created_at?: string
+          id?: string
+          name: string
+          position?: number
+        }
+        Update: {
+          course_id?: string
+          created_at?: string
+          id?: string
+          name?: string
+          position?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "course_groups_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       course_materials: {
         Row: {
@@ -1320,6 +1450,7 @@ export type Database = {
           class_id: string | null
           course_id: string
           created_at: string
+          group_id: string | null
           id: string
           student_id: string
         }
@@ -1328,6 +1459,7 @@ export type Database = {
           class_id?: string | null
           course_id: string
           created_at?: string
+          group_id?: string | null
           id?: string
           student_id: string
         }
@@ -1335,6 +1467,7 @@ export type Database = {
           class_id?: string | null
           course_id?: string
           created_at?: string
+          group_id?: string | null
           id?: string
           student_id?: string
         }
@@ -1352,6 +1485,49 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "courses"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "enrollments_group_same_course_fk"
+            columns: ["course_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "course_groups"
+            referencedColumns: ["course_id", "id"]
+          },
+        ]
+      }
+      group_publications: {
+        Row: {
+          course_id: string
+          group_id: string
+          item_id: string
+          item_type: string
+          published_at: string
+          published_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          course_id: string
+          group_id: string
+          item_id: string
+          item_type: string
+          published_at?: string
+          published_by?: string | null
+        }
+        Update: {
+          course_id?: string
+          group_id?: string
+          item_id?: string
+          item_type?: string
+          published_at?: string
+          published_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "group_publications_course_id_group_id_fkey"
+            columns: ["course_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "course_groups"
+            referencedColumns: ["course_id", "id"]
           },
         ]
       }
@@ -2896,6 +3072,23 @@ export type Database = {
           user_id: string
         }[]
       }
+      ai_current_window: {
+        Args: { _teacher: string }
+        Returns: {
+          v_end: string
+          v_plan: string
+          v_start: string
+        }[]
+      }
+      ai_plan_caps: {
+        Args: { _plan: string }
+        Returns: {
+          files: number
+          presentations: number
+          quizzes: number
+        }[]
+      }
+      ai_quota_state: { Args: { _teacher: string }; Returns: Json }
       attendance_student_enrolled: {
         Args: { _course_id: string; _student_id: string }
         Returns: boolean
@@ -2925,6 +3118,11 @@ export type Database = {
       count_owned_storage_objects: {
         Args: { _user_id: string }
         Returns: number
+      }
+      course_has_groups: { Args: { _course_id: string }; Returns: boolean }
+      course_has_publishable_group: {
+        Args: { _course_id: string }
+        Returns: boolean
       }
       course_is_published: { Args: { _course_id: string }; Returns: boolean }
       decide_account_deletion_request: {
@@ -2996,6 +3194,15 @@ export type Database = {
       }
       get_my_link_code: { Args: { _regenerate?: boolean }; Returns: string }
       get_plan_view: { Args: { _course_id: string }; Returns: Json }
+      grant_ai_credits: {
+        Args: {
+          _note: string
+          _source: string
+          _teacher_id: string
+          _units: number
+        }
+        Returns: string
+      }
       grant_teacher_access: {
         Args: {
           _days: number
@@ -3014,6 +3221,10 @@ export type Database = {
           _teacher_id: string
         }
         Returns: string
+      }
+      group_can_see: {
+        Args: { _course_id: string; _item_id: string; _item_type: string }
+        Returns: boolean
       }
       has_admin_permission: { Args: { _permission: string }; Returns: boolean }
       has_role: {
@@ -3105,11 +3316,24 @@ export type Database = {
           status: string
         }[]
       }
+      my_ai_quota: { Args: Record<PropertyKey, never>; Returns: Json }
+      my_group_id: { Args: { _course_id: string }; Returns: string }
       norm_ar: { Args: { _t: string }; Returns: string }
       normalize_center_text: { Args: { _t: string }; Returns: string }
       owns_teacher_center: { Args: { _id: string }; Returns: boolean }
       parent_sees_course: { Args: { _course_id: string }; Returns: boolean }
+      parent_sees_group: { Args: { _group_id: string }; Returns: boolean }
+      publish_item_to_groups: {
+        Args: {
+          _course_id: string
+          _group_ids: string[]
+          _item_id: string
+          _item_type: string
+        }
+        Returns: number
+      }
       redeem_link_code: { Args: { _code: string }; Returns: string }
+      refund_ai_usage: { Args: { _event: string }; Returns: undefined }
       request_account_deletion: {
         Args: {
           _acknowledged: boolean
@@ -3122,6 +3346,10 @@ export type Database = {
       request_teacher_subscription: {
         Args: { _billing_cycle: string; _plan_id: string }
         Returns: string
+      }
+      reserve_ai_usage: {
+        Args: { _kind: string; _ref: string; _teacher: string; _units: number }
+        Returns: Json
       }
       review_teacher_renewal: {
         Args: {
@@ -3160,9 +3388,29 @@ export type Database = {
         Returns: undefined
       }
       set_my_parent_mode: { Args: { _enabled: boolean }; Returns: undefined }
+      set_student_group: {
+        Args: { _course_id: string; _group_id: string; _student_id: string }
+        Returns: undefined
+      }
       teacher_access_active: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      teacher_student_counts: {
+        Args: { _teacher_ids: string[] }
+        Returns: {
+          students: number
+          teacher_id: string
+        }[]
+      }
+      unpublish_item_from_groups: {
+        Args: {
+          _course_id: string
+          _group_ids: string[]
+          _item_id: string
+          _item_type: string
+        }
+        Returns: number
       }
     }
     Enums: {
