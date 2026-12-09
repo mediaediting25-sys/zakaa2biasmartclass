@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import zekoFace from "@/assets/zeko-assistant.png";
+import zekoFace from "@/assets/WhatsApp Image 2026-12-09 at 6.02.12 PM.jpeg";
 import { useI18n } from "@/lib/i18n";
 
 /**
@@ -69,15 +69,20 @@ export function ZekoButton({ open = false, onClick }: { open?: boolean; onClick?
           className="zeko-float relative grid size-[52px] place-items-center rounded-full border border-primary/35 bg-white shadow-lg transition-transform hover:scale-105 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:size-14"
         >
           <span aria-hidden="true" className="zeko-ring absolute -inset-1 rounded-full border-2 border-[#22d3ee]" />
-          <img
-            src={zekoFace}
-            alt=""
-            width={256}
-            height={256}
-            decoding="async"
-            draggable={false}
-            className="absolute inset-0 size-full select-none object-contain"
-          />
+          {/* The face file has a white square background, so it is clipped to the circle here. The
+              clipping lives on this wrapper, not on the button, because the ring above deliberately
+              sits outside the button's box and would be cut off by overflow-hidden on the button. */}
+          <span aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-full">
+            <img
+              src={zekoFace}
+              alt=""
+              width={256}
+              height={256}
+              decoding="async"
+              draggable={false}
+              className="size-full select-none object-contain"
+            />
+          </span>
           {/* Sits on the microphone tip baked into the image; percentages keep it aligned at any size. */}
           <span aria-hidden="true" className="zeko-mic absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#22d3ee] opacity-75" style={{ left: "34.8%", top: "64.5%" }} />
         </button>
