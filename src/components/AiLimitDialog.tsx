@@ -8,19 +8,24 @@ import { manualPaymentDetails, whatsappSubscriptionUrl } from "@/lib/manual-paym
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
+/** Only the call this dialog makes; the generated Supabase types learn the function after the migration runs. */
+const db = supabase as unknown as { rpc: (fn: string, args?: Record<string, unknown>) => Promise<{ error: { message: string } | null }> };
+
 /**
  * Shown when a teacher reaches a monthly AI limit (and from the "extra credit" button on the subscription screen).
  * Mounted once in the root layout; the server's limit error and showAiTopup() open it through a window event.
- * Payment is manual like subscriptions: the teacher pays, sends the proof on WhatsApp, and the admin adds the units.
+ * Payment is manual like subscriptions: the request is recorded for the admin, the teacher pays, sends the proof
+ * on WhatsApp, and the admin approves it, which adds the units to the account.
  */
 export function AiLimitDialog() {
   const { locale } = useI18n();
   const ar = locale === "ar";
   const [event, setEvent] = useState<AiLimitEvent | null>(null);
   const [paying, setPaying] = useState(false);
+  const [sending, setSending] = useState(false);
   const [email, setEmail] = useState("");
 
-  useEffect(() => onAiLimit((e) => { setEvent(e); setPaying(!e.info); }), []);
+  useEffect(() => onAiLimit((e) => { setEvent(e); setPaying(!e.info); setSending(false); }), []);
   useEffect(() => {
     if (!event) return;
     supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? ""), () => setEmail(""));
@@ -32,8 +37,18 @@ export function AiLimitDialog() {
     try { await navigator.clipboard.writeText(value); toast.success(ar ? "تم النسخ" : "Copied"); } catch { toast.error(ar ? "تعذر النسخ" : "Copy failed"); }
   };
 
+  // The click records a pending request for the admin, then shows the payment details.
+  const requestTopup = async () => {
+    setSending(true);
+    const { error } = await db.rpc("request_ai_topup", { _units: AI_TOPUP_UNITS, _note: email ? `حساب: ${email}` : "" });
+    setSending(false);
+    if (error) { toast.error(ar ? "تعذر تسجيل الطلب — حاول مرة أخرى" : "Could not record the request — try again"); return; }
+    setPaying(true);
+    toast.success(ar ? "سجلنا طلبك — حوّل المبلغ وابعت الإثبات على واتساب" : "Request recorded — send the payment and the proof on WhatsApp");
+  };
+
   return (
-    <Dialog open={!!event} onOpenChange={(open) => { if (!open) setEvent(null); }}>
+    <Dialog open={!!event} onOpenChange={(open) => { if (!open) { setEvent(null); setPaying(false); } }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>
         <DialogHeader>
           <DialogTitle>{event?.info ? (ar ? "وصلت للحد المسموح" : "You reached your limit") : ar ? "شراء رصيد إضافي" : "Buy extra credit"}</DialogTitle>
@@ -46,16 +61,18 @@ export function AiLimitDialog() {
             <Button asChild>
               <a href="/pricing"><TrendingUp className="size-4" />{ar ? "ترقية الباقة" : "Upgrade my plan"}</a>
             </Button>
-            <Button variant="outline" onClick={() => setPaying(true)}>
-              {ar ? `شراء رصيد إضافي (${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م)` : `Buy extra credit (${AI_TOPUP_UNITS} units, EGP ${AI_TOPUP_PRICE_EGP})`}
+            <Button variant="outline" disabled={sending} onClick={requestTopup}>
+              {sending
+                ? (ar ? "جارٍ تسجيل الطلب…" : "Recording the request…")
+                : (ar ? `شراء رصيد إضافي (${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م)` : `Buy extra credit (${AI_TOPUP_UNITS} units, EGP ${AI_TOPUP_PRICE_EGP})`)}
             </Button>
           </div>
         ) : (
           <div className="space-y-3 text-sm">
-            <p className="text-muted-foreground">
+            <p className="rounded-lg border border-primary/30 bg-primary/10 p-3 text-primary">
               {ar
-                ? "حوّل المبلغ بإحدى الطرق دي، وابعت إثبات التحويل على واتساب مع إيميل حسابك. الرصيد بيتضاف على حسابك بعد مراجعة الإدارة."
-                : "Send the payment by one of these methods, then send the proof on WhatsApp with your account email. The credit is added to your account after the administration checks it."}
+                ? "سجلنا طلبك عند الإدارة. حوّل المبلغ بإحدى الطرق دي، وابعت إثبات التحويل على واتساب مع إيميل حسابك، والرصيد بيتضاف بعد المراجعة."
+                : "Your request is recorded for the administration. Send the payment by one of these methods, then send the proof on WhatsApp with your account email; the credit is added after the review."}
             </p>
             {whatsappUrl && (
               <Button asChild className="w-full">
