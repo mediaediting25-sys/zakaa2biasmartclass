@@ -3,7 +3,7 @@ import { annualPrice } from "./platform";
 import { PLANS } from "./plans";
 
 it("uses the approved individual teacher prices", () => {
-  expect(PLANS.find(p => p.id === "pro")?.price).toEqual({ egp: 349, sar: 99, usd: 25 });
+  expect(PLANS.find(p => p.id === "pro")?.price).toEqual({ egp: 399, sar: 49, aed: 49, usd: 12 });
 });
 it("charges ten monthly payments for a year with two months free", () => {
   expect(annualPrice(290)).toBe(2900);
