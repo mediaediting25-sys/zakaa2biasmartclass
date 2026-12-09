@@ -15,7 +15,7 @@ function MessageImage({ path, alt }: { path: string; alt: string }) {
     let live = true;
     supabase.storage
       .from(BUCKET)
-      .createSignedUrl(path, 3600)
+      .createSignedUrl(path, 600)
       .then(({ data }) => {
         if (live) setUrl(data?.signedUrl ?? null);
       });
