@@ -208,7 +208,7 @@ export function HomeSearchTabs({ ar }: { ar: boolean }) {
   const catalog = useSuspenseQuery(publicSubjectsOptions);
   const [tab, setTab] = useState("subjects");
   return (
-    <section id="find-teacher" className="mx-auto w-full max-w-6xl scroll-mt-24 px-4 py-12" aria-labelledby="home-search-title">
+    <section id="find-teacher" className="mx-auto w-full max-w-6xl scroll-mt-24 px-4 pt-12 pb-28 sm:pb-12" aria-labelledby="home-search-title">
       <h2 id="home-search-title" className="font-display text-2xl font-extrabold sm:text-3xl">{ar ? "ابحث عن معلمك" : "Find your teacher"}</h2>
       <p className="mt-2 text-muted-foreground">{ar ? "ابحث بالمادة، أو بالمعلم، أو بالسنتر القريب منك." : "Search by subject, by teacher, or by a center near you."}</p>
       <Tabs dir={ar ? "rtl" : "ltr"} value={tab} onValueChange={setTab} className="mt-6">
