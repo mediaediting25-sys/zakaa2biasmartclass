@@ -207,6 +207,19 @@ const CurriculumZ = z.object({
 });
 
 /**
+ * A reply that is valid JSON but the wrong shape used to reach the teacher as a raw zod dump. It now becomes one
+ * sentence she can act on, while the zod detail stays in the error text for the server log and ai_jobs.
+ */
+function parseCurriculum(raw: unknown) {
+  try {
+    return CurriculumZ.parse(raw);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`unusable curriculum reply - schema: ${detail.slice(0, 800)}`);
+  }
+}
+
+/**
  * Removes the drafts a previous analysis of this document left behind. Approved or published
  * content is never touched, and a lesson that already carries activities or questions is kept.
  */
@@ -259,7 +272,7 @@ export async function extractCurriculum(
     system: `You are a meticulous curriculum analyst for K-12 teachers in MENA. Extract the faithful structure of the textbook: units -> lessons -> learning objectives (with a short skill tag). Follow the book's own headings and order.${GROUNDING_RULES}${language ? `\nOUTPUT LANGUAGE OVERRIDE: Write titles, descriptions, summaries and objectives in ${language === "ar" ? "Arabic" : "English"}, regardless of source language. Preserve verbatim source_quote in the original source language. Translate faithfully without adding facts.` : ""}`,
     user: `SOURCE:\n${source}`,
   });
-  const parsed = CurriculumZ.parse(raw);
+  const parsed = parseCurriculum(raw);
   warnings.push(...parsed.warnings);
   // Re-analysing the same file must replace the drafts it produced last time, not add a second copy.
   warnings.push(...(await clearPreviousDrafts(admin, doc)));
@@ -468,6 +481,17 @@ function structurallyValid(q: GenQ) {
   return q.options.length === 0 && q.correct_answer.trim().length > 0;
 }
 
+/**
+ * Any letter that is neither Arabic nor Latin is a language leak: a model sometimes drops a Chinese, Cyrillic or
+ * Devanagari word into Arabic text and the student would read it. Digits, punctuation, symbols and Arabic marks
+ * pass untouched, so a genuine Arabic or English question is never rejected over its punctuation.
+ */
+const FOREIGN_LETTER = /[^\P{L}\u0041-\u024F\u1E00-\u1EFF\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/u;
+
+function hasForeignLetters(values: (string | null | undefined)[]) {
+  return values.some((value) => typeof value === "string" && FOREIGN_LETTER.test(value));
+}
+
 /** The teacher reads these warnings, so a rejected field is named in Arabic and never by a library code. */
 const QUESTION_FIELDS: Record<string, string> = {
   stem: "نص السؤال",
@@ -612,6 +636,10 @@ Generate exactly ${requested} questions, all different from each other.\n\nSOURC
     if (!r.success || !structurallyValid(r.data)) {
       const reason = r.success ? "خيارات أو إجابة غير متوافقة" : questionFieldName(r.error.issues[0]?.path?.[0]);
       warnings.push(`تم استبعاد سؤال بصيغة غير صالحة (${reason}).`);
+      continue;
+    }
+    if (hasForeignLetters([r.data.stem, ...r.data.options, r.data.explanation, r.data.correct_answer, ...r.data.accepted_answers])) {
+      warnings.push("تم استبعاد سؤال فيه حروف من لغة تانية (الموديل كتب كلمة مش عربي ولا إنجليزي).");
       continue;
     }
     if (isDuplicateQuestion({ stem: r.data.stem, correct_answer: r.data.correct_answer }, [...previousQs, ...candidates.map(q => ({ stem: q.stem, correct_answer: q.correct_answer }))])) {
