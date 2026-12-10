@@ -124,37 +124,18 @@ function Handoff({ number, screen, ar, label }: { number: string | null | undefi
   );
 }
 
-function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ZekoPanel({ open, avatar, onClose }: { open: boolean; avatar: string; onClose: () => void }) {
   const { locale } = useI18n();
   const ar = locale === "ar";
   const t = copy[ar ? "ar" : "en"];
   const pathname = useLocation({ select: (location) => location.pathname });
   const ask = useServerFn(askZeko);
   const [messages, setMessages] = useState<Message[]>([]);
-  const [avatar, setAvatar] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const nextId = useRef(1);
-
-  // One small read of the public settings row: the picture the admin screen saved.
-  useEffect(() => {
-    if (!open) return;
-    let live = true;
-    const db = supabase as unknown as { from: (table: string) => any };
-    db.from("platform_settings")
-      .select("assistant_avatar_url")
-      .eq("id", "public")
-      .maybeSingle()
-      .then(({ data }: { data: { assistant_avatar_url?: string } | null }) => {
-        if (live) setAvatar(String(data?.assistant_avatar_url ?? ""));
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -276,15 +257,37 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   );
 }
 
-/** The button and the panel share one open state, and neither shows on the admin screens. */
+/**
+ * The button and the panel share one open state, and neither shows on the admin screens. They also
+ * share one picture: a single small read of the public settings row, refreshed each time the panel
+ * opens, so the launcher, the header and the replies never disagree.
+ */
 export function ZekoWidget() {
   const [open, setOpen] = useState(false);
+  const [avatar, setAvatar] = useState("");
   const pathname = useLocation({ select: (location) => location.pathname });
+
+  useEffect(() => {
+    let live = true;
+    const db = supabase as unknown as { from: (table: string) => any };
+    db.from("platform_settings")
+      .select("assistant_avatar_url")
+      .eq("id", "public")
+      .maybeSingle()
+      .then(({ data }: { data: { assistant_avatar_url?: string } | null }) => {
+        if (live) setAvatar(String(data?.assistant_avatar_url ?? ""));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open]);
+
   if (pathname.startsWith("/admin")) return null;
   return (
     <>
-      <ZekoButton open={open} onClick={() => setOpen((value) => !value)} />
-      <ZekoPanel open={open} onClose={() => setOpen(false)} />
+      <ZekoButton open={open} avatar={avatar} onClick={() => setOpen((value) => !value)} />
+      <ZekoPanel open={open} avatar={avatar} onClose={() => setOpen(false)} />
     </>
   );
 }
