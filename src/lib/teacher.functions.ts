@@ -26,7 +26,7 @@ function plainError(raw: string): string {
   if (m.includes("timeout") || m.includes("timed out") || m.includes("aborted") || m.includes("budget"))
     return "التحليل أخد وقت أطول من المسموح، غالبًا لأن الكتاب كبير. اضغط «إعادة» على نفس الملف؛ ولو اتكرر، ارفع الكتاب في جزأين.";
   if (m.includes("json") || m.includes("schema") || m.includes("parse") || m.includes("غير مكتمل") || m.includes("غير صالح"))
-    return "الذكاء الاصطناعي رجّع نتيجة ناقصة فمش هنعتمدها. اضغط «إعادة»؛ ولو اتكرر، قسّم الكتاب لأجزاء أصغر.";
+    return "التحليل وقف وهو بيقرا رد الموديل. الملف محفوظ وصفحاته اتفهرست، وأي وحدات اتسجلت قبل الوقفة هتلاقيها في «خطة الدراسة». اضغط «إعادة»؛ ولو اتكرر، استنى شوية وجرّب تاني.";
   if (m.includes("jwt") || m.includes("غير مصرح") || m.includes("not the course teacher") || m.includes("session"))
     return "الجلسة انتهت أو حسابك مش مدرس المقرر ده. سجّل خروج ودخول تاني وجرّب.";
   if (m.includes("fetch failed") || m.includes("network") || m.includes("502") || m.includes("504"))
@@ -46,13 +46,20 @@ export const processDocument = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !doc) throw new Error("المستند غير موجود — document not found");
     await assertTeacher(context.supabase, doc.course_id);
-    // One analysis per file at a time: a second click used to start a second run on the same pages.
-    if (doc.processing_status === "processing")
-      throw new Error("الملف ده بيتحلّل دلوقتي. استنى لحد ما التحليل يخلص (شريط التقدم تحت اسم الملف) وبعدها جرّب تاني.");
-
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
     const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
+    // Claim the file with one conditional UPDATE, before anything else. The old read-then-write check let two
+    // clicks that arrived together both pass it, and both reserved a unit for the same pages.
+    const { data: claimed, error: claimError } = await supabaseAdmin
+      .from("documents")
+      .update({ processing_status: "processing", processing_error: null })
+      .eq("id", doc.id)
+      .or("processing_status.neq.processing,processing_status.is.null")
+      .select("id");
+    if (claimError) throw new Error(claimError.message);
+    if (!claimed?.length)
+      throw new Error("الملف ده بيتحلّل دلوقتي. استنى لحد ما التحليل يخلص (شريط التقدم تحت اسم الملف) وبعدها جرّب تاني.");
     let eventId: string | null = null;
     const { data: job } = await supabaseAdmin
       .from("ai_jobs")
@@ -66,7 +73,6 @@ export const processDocument = createServerFn({ method: "POST" })
       })
       .select("id")
       .single();
-    await supabaseAdmin.from("documents").update({ processing_status: "processing", processing_error: null }).eq("id", doc.id);
     try {
       // The units are taken once the page count is known and before any paid OCR or model call starts.
       const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc, {
@@ -85,8 +91,17 @@ export const processDocument = createServerFn({ method: "POST" })
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "succeeded", result, finished_at: new Date().toISOString() }).eq("id", job.id);
       return result;
     } catch (e) {
-      await refundAi(supabaseAdmin, eventId);
       const raw = e instanceof Error ? e.message : String(e);
+      // Every row this run reserved for this document goes back, not only the id this request happens to hold.
+      const { data: refundedRows, error: refundError } = await (supabaseAdmin as any).rpc("refund_ai_usage_ref", {
+        _teacher: context.userId,
+        _ref: `document:${doc.id}`,
+      });
+      if (refundError) console.error("[ai] refund_ai_usage_ref failed", { documentId: doc.id, error: refundError.message });
+      else if (!refundedRows) console.error("[ai] a failed analysis left no row to refund", { documentId: doc.id, eventId });
+      // The sentence the teacher reads deliberately hides the cause, so the cause is kept here and on the job row:
+      // without it a failed run cannot be explained afterwards.
+      console.error("[ai] document analysis failed", { documentId: doc.id, category: doc.category, raw: raw.slice(0, 2000) });
       if (parseAiLimit(raw).info) {
         // Out of allowance: nothing ran, so the file goes back to how it was and can be analysed after a top-up.
         await supabaseAdmin.from("documents").update({ processing_status: doc.processing_status, processing_error: null }).eq("id", doc.id);
@@ -95,7 +110,8 @@ export const processDocument = createServerFn({ method: "POST" })
       }
       const msg = plainError(raw);
       await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
-      if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: msg, finished_at: new Date().toISOString() }).eq("id", job.id);
+      // The raw cause goes on the job row for later diagnosis; the teacher still reads msg.
+      if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: raw.slice(0, 2000), finished_at: new Date().toISOString() }).eq("id", job.id);
       throw new Error(msg);
     }
   });
