@@ -21,7 +21,32 @@ type Entry = {
 
 type Message =
   | { id: number; from: "user"; text: string }
-  | { id: number; from: "zeko"; text: string; entry?: Entry; handoff?: string | null; refused?: true };
+  | {
+      id: number;
+      from: "zeko";
+      text: string;
+      entry?: Entry;
+      handoff?: string | null;
+      refused?: true;
+      /** The language of the question, so the answer comes back in the same language. */
+      lang?: "ar" | "en";
+    };
+
+/**
+ * The answer comes back in the language the person asked in, whatever the interface is set to, so a
+ * question typed in English gets the English title and steps even on an Arabic screen. If an entry
+ * has no English yet, the Arabic shows instead of an empty answer.
+ */
+function entryText(message: { entry?: Entry; lang?: "ar" | "en" }) {
+  const entry = message.entry as Entry;
+  if (message.lang === "en") {
+    return {
+      title: entry.title_en || entry.title_ar,
+      steps: entry.steps_en.length ? entry.steps_en : entry.steps_ar,
+    };
+  }
+  return { title: entry.title_ar, steps: entry.steps_ar };
+}
 
 const copy = {
   ar: {
@@ -124,11 +149,11 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
     try {
       const result = await ask({ data: { question, screen: pathname } });
       if (result.kind === "answer") {
-        setMessages((current) => [...current, { id: nextId.current++, from: "zeko", text: "", entry: result.entry, handoff: result.supportWhatsapp }]);
+        setMessages((current) => [...current, { id: nextId.current++, from: "zeko", text: "", entry: result.entry, handoff: result.supportWhatsapp, lang: result.lang }]);
       } else {
         const reason = result.reason ?? "unknown";
         const text = reason === "out_of_scope" ? t.outOfScope : reason === "rate_limited" ? t.rateLimited : t.unknown;
-        setMessages((current) => [...current, { id: nextId.current++, from: "zeko", text, handoff: result.supportWhatsapp, refused: true }]);
+        setMessages((current) => [...current, { id: nextId.current++, from: "zeko", text, handoff: result.supportWhatsapp, refused: true, lang: result.lang }]);
       }
     } catch {
       setMessages((current) => [...current, { id: nextId.current++, from: "zeko", text: t.error, refused: true }]);
@@ -166,9 +191,9 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
             <div key={message.id} className="max-w-[92%] space-y-2">
               {message.entry ? (
                 <div className="rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed">
-                  <p className="font-semibold">{ar ? message.entry.title_ar : message.entry.title_en || message.entry.title_ar}</p>
+                  <p className="font-semibold">{entryText(message).title}</p>
                   <ol className="mt-2 space-y-1.5">
-                    {(ar || !message.entry.steps_en.length ? message.entry.steps_ar : message.entry.steps_en).map((step, index) => (
+                    {entryText(message).steps.map((step, index) => (
                       <li key={index} className="flex items-start gap-2">
                         <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-primary/15 text-[11px] font-bold text-primary">{index + 1}</span>
                         <span className="min-w-0 flex-1">{step}</span>
