@@ -15,7 +15,8 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
-import { centerMapLink, centerMatchesQuery, centerMatchesSubjects, centerNeedsCheck, centerPlaceLine, publicCentersOptions, teachersPerCenter, untyped, type CatalogCenter } from "@/lib/center-catalog";
+import { CenterMapDialog } from "@/components/CenterMapDialog";
+import { centerMatchesQuery, centerMatchesSubjects, centerNeedsCheck, centerPlaceLine, publicCentersOptions, teachersPerCenter, untyped, type CatalogCenter } from "@/lib/center-catalog";
 import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
 import { GOVERNORATES, centerKeyOf, filterTeachers, governorateLabel, groupCenters, listAreas, studentCountText, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 import { teacherStudentCountsOptions } from "@/lib/teacher-students";
@@ -69,6 +70,7 @@ function TeachersPage() {
 
   const [centerQ, setCenterQ] = useState("");
   const [centerSubject, setCenterSubject] = useState<string | null>(null);
+  const [mapCenter, setMapCenter] = useState<CatalogCenter | null>(null);
   const [nameQ, setNameQ] = useState("");
   const [placeQ, setPlaceQ] = useState("");
   const [days, setDays] = useState<number[]>([]);
@@ -372,6 +374,7 @@ function TeachersPage() {
         </div>
 
         <div className={tab === "centers" ? "" : "hidden"}>
+        <CenterMapDialog center={mapCenter} onClose={() => setMapCenter(null)} />
         <section>
           <h2 className="font-display text-lg font-bold">{ar ? "دليل السناتر" : "Centers directory"}</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
@@ -437,9 +440,9 @@ function TeachersPage() {
                         <Button size="sm" variant={selected ? "default" : "outline"} aria-pressed={selected} onClick={() => { if (selected) { setCenterKey(null); } else { setCenterKey(key); setTabSel("teachers"); } }}>
                           {teachers.length > 0 ? (ar ? `${teachers.length} معلم هنا` : `${teachers.length} teacher(s) here`) : ar ? "لا يوجد معلمون بعد" : "No teachers yet"}
                         </Button>
-                        <a href={centerMapLink(center, locale)} target="_blank" rel="noreferrer noopener" className="text-xs font-semibold text-primary underline">
+                        <Button size="sm" variant="ghost" className="text-xs font-semibold text-primary" onClick={() => setMapCenter(center)}>
                           {ar ? "افتح على الخريطة" : "Open in maps"}
-                        </a>
+                        </Button>
                       </div>
                     </article>
                   );
