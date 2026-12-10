@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,14 +21,28 @@ export function CenterMapDialog({ center, onClose, ar }: { center: MapCenter | n
   const { locale } = useI18n();
   const isAr = ar ?? locale === "ar";
   const [state, setState] = useState<"loading" | "ready" | "blocked">("loading");
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    loadedRef.current = false;
     setState("loading");
     if (!center) return;
-    // A frame that never loads is the same as a refused one for the person looking at it.
-    const timer = window.setTimeout(() => setState((current) => (current === "ready" ? current : "blocked")), 6000);
+    // A frame that never loads is the same as a refused one for the person looking at it. The window is
+    // generous because Google's embed loads its own document first and paints the map several seconds
+    // later, and a map replaced by a link halfway through loading would be worse than a short wait.
+    const timer = window.setTimeout(() => {
+      if (!loadedRef.current) setState("blocked");
+    }, 12000);
     return () => window.clearTimeout(timer);
   }, [center]);
+
+  // `onLoad` fires when Google's document is ready, which is before the map itself is drawn: without
+  // this hold the loading panel would disappear onto a plain white box. The panel stays for another
+  // moment so the map is already there when it goes.
+  const onFrameLoad = () => {
+    loadedRef.current = true;
+    window.setTimeout(() => setState((current) => (current === "blocked" ? current : "ready")), 1500);
+  };
 
   if (!center) return null;
 
@@ -50,7 +64,7 @@ export function CenterMapDialog({ center, onClose, ar }: { center: MapCenter | n
           </DialogDescription>
         </DialogHeader>
         <div className="px-4 pb-4">
-          <div className="relative h-[55vh] max-h-[420px] min-h-[220px] w-full overflow-hidden rounded-lg border border-border bg-muted">
+          <div className="relative h-[55vh] max-h-[420px] min-h-[220px] w-full overflow-hidden rounded-lg border border-border bg-slate-950">
             <iframe
               key={embed}
               title={isAr ? `خريطة ${center.name}` : `Map of ${center.name}`}
@@ -58,13 +72,13 @@ export function CenterMapDialog({ center, onClose, ar }: { center: MapCenter | n
               className="h-full w-full"
               loading="lazy"
               referrerPolicy="no-referrer-when-downgrade"
-              onLoad={() => setState("ready")}
+              onLoad={onFrameLoad}
               onError={() => setState("blocked")}
             />
             {state !== "ready" && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-muted p-4 text-center">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-slate-950/95 p-4 text-center">
                 {state === "loading" ? (
-                  <p className="text-sm text-muted-foreground">{isAr ? "جارٍ تحميل الخريطة…" : "Loading the map…"}</p>
+                  <p className="text-sm text-slate-300">{isAr ? "جارٍ تحميل الخريطة…" : "Loading the map…"}</p>
                 ) : (
                   <>
                     <p className="text-sm text-muted-foreground">
