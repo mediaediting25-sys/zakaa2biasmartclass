@@ -71,7 +71,7 @@ export const processDocument = createServerFn({ method: "POST" })
         status: "running",
         started_at: new Date().toISOString(),
       })
-      .select("id")
+      .select("id, attempts")
       .single();
     try {
       // The units are taken once the page count is known and before any paid OCR or model call starts.
@@ -102,16 +102,22 @@ export const processDocument = createServerFn({ method: "POST" })
       // The sentence the teacher reads deliberately hides the cause, so the cause is kept here and on the job row:
       // without it a failed run cannot be explained afterwards.
       console.error("[ai] document analysis failed", { documentId: doc.id, category: doc.category, raw: raw.slice(0, 2000) });
+      // اعادة تلقائية: الصف بيفضل مستحق ويترجع لوحده، بدل ما الفشل يوصل للمعلم على طول.
+      const { retryPlan } = await import("@/server/ai/resume.server");
+      const plan = retryPlan(raw, job?.attempts ?? 0);
+      const jobPatch = { status: "failed" as const, finished_at: new Date().toISOString(), attempts: plan.attempts, retry_at: plan.retryAt };
       if (parseAiLimit(raw).info) {
         // Out of allowance: nothing ran, so the file goes back to how it was and can be analysed after a top-up.
         await supabaseAdmin.from("documents").update({ processing_status: doc.processing_status, processing_error: null }).eq("id", doc.id);
-        if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: parseAiLimit(raw).text, finished_at: new Date().toISOString() }).eq("id", job.id);
+        if (job) await supabaseAdmin.from("ai_jobs").update({ ...jobPatch, error: parseAiLimit(raw).text }).eq("id", job.id);
         throw new Error(raw);
       }
-      const msg = plainError(raw);
+      const msg = plan.final
+        ? `${plainError(raw)} (جرّبنا ${plan.attempts} مرات تلقائيا — Automatic retries are used up.)`
+        : plainError(raw);
       await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
       // The raw cause goes on the job row for later diagnosis; the teacher still reads msg.
-      if (job) await supabaseAdmin.from("ai_jobs").update({ status: "failed", error: raw.slice(0, 2000), finished_at: new Date().toISOString() }).eq("id", job.id);
+      if (job) await supabaseAdmin.from("ai_jobs").update({ ...jobPatch, error: raw.slice(0, 2000) }).eq("id", job.id);
       throw new Error(msg);
     }
   });
