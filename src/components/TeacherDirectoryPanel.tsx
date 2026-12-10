@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { Inbox, Megaphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -14,7 +15,8 @@ import { TeacherGroupsManager } from "./TeacherGroupsManager";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { GOVERNORATES, governorateLabel } from "@/lib/teacher-directory";
-import { publicCentersOptions, centerAreas, untyped } from "@/lib/center-catalog";
+import { centerAreas, centerMapLink, centerMatchesQuery, centerNeedsCheck, centerPlaceLine, centersOfTeacher, publicCentersOptions, untyped } from "@/lib/center-catalog";
+import { teacherAddCenter, teacherLinkCenter, teacherUnlinkCenter } from "@/lib/centers.functions";
 
 const MAX_CENTERS = 10;
 
@@ -60,40 +62,89 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
     queryKey: ["my-centers", userId],
     enabled: !!listing.data,
     queryFn: async () => {
-      const { data, error } = await supabase.from("teacher_centers").select("id, name, address, governorate, area").eq("teacher_id", userId).order("created_at");
+      const { data, error } = await supabase
+        .from("teacher_centers")
+        .select("id, center_id, name, address, governorate, area")
+        .eq("teacher_id", userId)
+        .order("created_at");
       if (error) throw error;
-      return data ?? [];
+      return (data ?? []) as { id: string; center_id: string | null; name: string; address: string; governorate: string; area: string }[];
     },
   });
+
+  /** What each link points at, resolved against the directory, so a name and an address always come from the center itself. */
+  const myCenters = centersOfTeacher(
+    catalogCenters.data ?? [],
+    (centers.data ?? []).map((row) => ({ ...row, teacher_id: userId })),
+    userId,
+  );
+
+  const linkCenterFn = useServerFn(teacherLinkCenter);
+  const addCenterFn = useServerFn(teacherAddCenter);
+  const unlinkCenterFn = useServerFn(teacherUnlinkCenter);
+
+  const refreshCenters = () => {
+    qc.invalidateQueries({ queryKey: ["my-centers"] });
+    qc.invalidateQueries({ queryKey: ["teacher-centers"] });
+    qc.invalidateQueries({ queryKey: ["public-centers"] });
+    qc.invalidateQueries({ queryKey: ["center-directory"] });
+  };
+
+  const centerErrorText = (error: Error) =>
+    error.message === "center_limit"
+      ? ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers"
+      : error.message === "daily_limit"
+        ? ar ? "وصلت للحد اليومي لإضافة سناتر جديدة (٥). جرّب غدًا." : "Daily limit for new centers reached (5). Try tomorrow."
+        : error.message === "already_linked"
+          ? ar ? "هذا السنتر مضاف عندك بالفعل" : "That center is already on your card"
+          : error.message === "center_hidden"
+            ? ar ? "هذا السنتر غير متاح حاليًا. تواصل مع الإدارة." : "That center is not available right now. Contact the admins."
+            : error.message === "duplicate_name"
+              ? ar ? "الاسم مستخدم بالفعل في نفس المنطقة. اختاره من القائمة بدل إضافته." : "That name is already used in the same area. Pick it from the list instead."
+              : error.message === "invalid_governorate"
+                ? ar ? "اختر المحافظة" : "Choose the governorate"
+                : ar ? "تعذرت إضافة السنتر؛ حاول مرة أخرى" : "Could not add the center, try again";
+
+  const linkCenter = useMutation({
+    mutationFn: async () => {
+      if (!chosenId) throw new Error(ar ? "اختر السنتر من القائمة" : "Choose a center from the list");
+      return linkCenterFn({ data: { centerId: chosenId } });
+    },
+    onSuccess: () => {
+      setChosenId("");
+      refreshCenters();
+      toast.success(ar ? "تمت إضافة السنتر" : "Center added");
+    },
+    onError: (error: Error) => toast.error(centerErrorText(error)),
+  });
+
   const addNewCenter = useMutation({
     mutationFn: async () => {
-      if (!cGov || !nName.trim() || !nAddress.trim()) throw new Error(ar ? "اختر المحافظة واكتب اسم السنتر وعنوانه" : "Choose the governorate and enter the center name and address");
-      if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
-      const made = await untyped.rpc("add_teacher_center", { _name: nName, _governorate: cGov, _area: nArea, _address: nAddress });
-      if (made.error) throw new Error(/limit/i.test(made.error.message) ? (ar ? "وصلت للحد اليومي لإضافة سناتر جديدة (٥). جرّب غدًا." : "Daily limit for new centers reached (5). Try tomorrow.") : /hidden/i.test(made.error.message) ? (ar ? "هذا السنتر موجود لكنه غير متاح حاليًا. تواصل مع الإدارة." : "That center exists but is not available. Contact the admins.") : (ar ? "تعذرت إضافة السنتر" : "Could not add the center"));
-      const { error } = await untyped.from("teacher_centers").insert({ teacher_id: userId, center_id: made.data, name: "-", address: "-", governorate: cGov, area: "" });
-      if (error) throw new Error(ar ? "تعذرت إضافة السنتر. ربما أضفته من قبل." : "Could not add the center. You may have added it already.");
+      if (!nGov) throw new Error(ar ? "اختر المحافظة" : "Choose the governorate");
+      if (!nName.trim()) throw new Error(ar ? "اكتب اسم السنتر" : "Enter the center name");
+      if (!nArea.trim()) throw new Error(ar ? "اكتب المنطقة" : "Enter the area");
+      if (!nAddress.trim()) throw new Error(ar ? "اكتب عنوان السنتر" : "Enter the center address");
+      return addCenterFn({ data: { name: nName, governorate: nGov, area: nArea, address: nAddress, phone: nPhone } });
     },
-    onSuccess: () => { setNName(""); setNAddress(""); setNArea(""); setNewOpen(false); qc.invalidateQueries({ queryKey: ["public-centers"] }); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); toast.success(ar ? "تمت إضافة السنتر" : "Center added"); },
-    onError: (e: Error) => toast.error(e.message),
-  });
-  const addCenter = useMutation({
-    mutationFn: async () => {
-      if (!cId) throw new Error(ar ? "اختر السنتر من القائمة" : "Choose a center from the list");
-      if ((centers.data?.length ?? 0) >= MAX_CENTERS) throw new Error(ar ? "الحد الأقصى ١٠ سناتر" : "Up to 10 centers");
-      const { error } = await untyped.from("teacher_centers").insert({ teacher_id: userId, center_id: cId, name: "-", address: "-", governorate: cGov, area: "" });
-      if (error) throw error;
+    onSuccess: () => {
+      setNName("");
+      setNArea("");
+      setNAddress("");
+      setNPhone("");
+      setNewOpen(false);
+      refreshCenters();
+      toast.success(ar ? "تمت إضافة السنتر وسيظهر في الدليل فورًا" : "Center added and it shows in the directory right away");
     },
-    onSuccess: () => { setCId(""); setCGov(""); setCArea(""); qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
-    onError: () => toast.error(ar ? "تعذرت إضافة السنتر. ربما أضفته من قبل." : "Could not add the center. You may have added it already."),
+    onError: (error: Error) => toast.error(centerErrorText(error)),
   });
+
   const removeCenter = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await supabase.from("teacher_centers").delete().eq("id", id).eq("teacher_id", userId);
-      if (error) throw error;
+    mutationFn: async (id: string) => unlinkCenterFn({ data: { id } }),
+    onSuccess: () => {
+      refreshCenters();
+      toast.success(ar ? "تم حذف السنتر من بطاقتك" : "Removed from your card");
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["my-centers"] }); qc.invalidateQueries({ queryKey: ["teacher-centers"] }); },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (error: Error) => toast.error(centerErrorText(error)),
   });
 
   const [photoPath, setPhotoPath] = useState<string | null>(null);
@@ -105,13 +156,16 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
   const [online, setOnline] = useState(false);
   const [inPerson, setInPerson] = useState(false);
   const [atCenter, setAtCenter] = useState(false);
-  const [cId, setCId] = useState("");
+  const [chosenId, setChosenId] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [nName, setNName] = useState("");
   const [nArea, setNArea] = useState("");
   const [nAddress, setNAddress] = useState("");
-  const [cGov, setCGov] = useState("");
-  const [cArea, setCArea] = useState("");
+  const [nPhone, setNPhone] = useState("");
+  const [nGov, setNGov] = useState("");
+  const [pickGov, setPickGov] = useState("");
+  const [pickArea, setPickArea] = useState("");
+  const [pickQuery, setPickQuery] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -310,49 +364,138 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
       </div>
 
       <div className={show("centers")}>
-      <section className="surface grid content-start gap-3 rounded-2xl p-5">
-        <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
-        <p className="text-xs text-muted-foreground">{ar ? "الاسم والعنوان والمنطقة والمحافظة يظهرون للجميع في صفحة «المعلمون» حتى بدون تسجيل دخول." : "Name, address, area and governorate are shown to everyone on the Teachers page, even signed out."}</p>
+      <section className="surface grid content-start gap-4 rounded-2xl p-5">
+        <div>
+          <h2 className="font-display text-xl font-bold">{ar ? "السناتر التي أعمل بها" : "Centers I work at"}</h2>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {ar
+              ? "تختار السنتر من دليل السناتر، فيظهر اسمه وعنوانه للطلاب على بطاقتك وفي صفحة «السناتر». العنوان يظهر في سطر مستقل حتى يُقرأ بسهولة."
+              : "You pick the center from the directory, so its name and address show to students on your card and on the centers page. The address gets its own line so it stays readable."}
+          </p>
+        </div>
+
         {!listing.data ? (
           <p className="text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا ثم أضف السناتر." : "Save your profile first, then add centers."}</p>
         ) : (
           <>
-            {!!centers.data?.length && (
+            {myCenters.length > 0 && (
               <ul className="grid gap-2">
-                {centers.data.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3 text-sm">
-                    <div className="min-w-0 flex-1 basis-48">
-                      <p className="font-semibold">{c.name}</p>
-                      <p className="break-words text-xs text-muted-foreground">{c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</p>
-                    </div>
-                    <Button type="button" size="sm" variant="outline" disabled={removeCenter.isPending} onClick={() => { if (window.confirm(ar ? "حذف هذا السنتر؟" : "Delete this center?")) removeCenter.mutate(c.id); }}>{ar ? "حذف" : "Delete"}</Button>
-                  </li>
-                ))}
+                {myCenters.map((center) => {
+                  const linkRow = (centers.data ?? []).find((row) => row.center_id === center.id);
+                  return (
+                    <li key={center.id} className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-border p-3 text-sm">
+                      <div className="min-w-0 flex-1 basis-48">
+                        <p className="flex flex-wrap items-center gap-2 font-semibold">
+                          {center.name}
+                          {centerNeedsCheck(center) && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{ar ? "قيد التوثيق" : "Needs checking"}</span>}
+                        </p>
+                        <p className="mt-1 break-words">{center.address || (ar ? "العنوان لم يُكتب بعد" : "No address yet")}</p>
+                        <p className="mt-0.5 break-words text-xs text-muted-foreground">
+                          {centerPlaceLine(center, locale)}
+                          {" · "}
+                          <a href={centerMapLink(center, locale)} target="_blank" rel="noreferrer noopener" className="text-primary underline">{ar ? "افتح على الخريطة" : "Open in maps"}</a>
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={removeCenter.isPending || !linkRow}
+                        onClick={() => {
+                          if (!linkRow) return;
+                          if (window.confirm(ar ? "حذف هذا السنتر من بطاقتك؟" : "Remove this center from your card?")) removeCenter.mutate(linkRow.id);
+                        }}
+                      >
+                        {ar ? "حذف" : "Remove"}
+                      </Button>
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            <div className="grid gap-2 sm:grid-cols-3">
-              <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cGov} onChange={(e) => { setCGov(e.target.value); setCArea(""); setCId(""); }}>
-                <option value="">{ar ? "المحافظة…" : "Governorate…"}</option>
-                {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
-              </select>
-              <select aria-label={ar ? "المنطقة" : "Area"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cArea} disabled={!cGov} onChange={(e) => { setCArea(e.target.value); setCId(""); }}>
-                <option value="">{ar ? "كل المناطق" : "All areas"}</option>
-                {centerAreas(catalogCenters.data ?? [], cGov).map((a) => <option key={a} value={a}>{a}</option>)}
-              </select>
-              <select aria-label={ar ? "السنتر" : "Center"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={cId} disabled={!cGov} onChange={(e) => setCId(e.target.value)}>
-                <option value="">{ar ? "اختر السنتر…" : "Choose a center…"}</option>
-                {(catalogCenters.data ?? []).filter((c) => c.governorate === cGov && (!cArea || c.area === cArea) && !centers.data?.some((m) => m.name === c.name && m.address === c.address)).map((c) => <option key={c.id} value={c.id}>{c.name} · {c.address}</option>)}
-              </select>
+
+            {myCenters.length >= MAX_CENTERS && <p className="text-sm text-amber-700">{ar ? `وصلت للحد الأقصى (${MAX_CENTERS} سناتر).` : `You have reached the maximum (${MAX_CENTERS} centers).`}</p>}
+
+            {myCenters.length < MAX_CENTERS && (
+              <div className="grid gap-2 rounded-xl border border-border p-3">
+                <p className="text-sm font-semibold">{ar ? "أضف سنترًا من الدليل" : "Add a center from the directory"}</p>
+                <Input placeholder={ar ? "ابحث بالاسم أو المنطقة أو العنوان" : "Search by name, area or address"} maxLength={60} value={pickQuery} onChange={(event) => { setPickQuery(event.target.value); setChosenId(""); }} />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={pickGov} onChange={(event) => { setPickGov(event.target.value); setPickArea(""); setChosenId(""); }}>
+                    <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
+                    {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+                  </select>
+                  <select aria-label={ar ? "المنطقة" : "Area"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={pickArea} disabled={!pickGov} onChange={(event) => { setPickArea(event.target.value); setChosenId(""); }}>
+                    <option value="">{ar ? "كل المناطق" : "All areas"}</option>
+                    {centerAreas(catalogCenters.data ?? [], pickGov).map((area) => <option key={area} value={area}>{area}</option>)}
+                  </select>
+                </div>
+
+                {(() => {
+                  const already = new Set(myCenters.map((center) => center.id));
+                  const available = (catalogCenters.data ?? []).filter(
+                    (center) => !already.has(center.id) && (!pickGov || center.governorate === pickGov) && (!pickArea || center.area === pickArea) && centerMatchesQuery(center, pickQuery),
+                  );
+                  if (catalogCenters.isPending) return <p role="status" className="text-sm text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>;
+                  if (available.length === 0) return <p className="text-sm text-muted-foreground">{ar ? "لا يوجد سنتر مطابق. لو سنترك مش موجود أضفه من الأسفل." : "No matching center. If yours is missing, add it below."}</p>;
+                  return (
+                    <ul className="max-h-64 divide-y divide-border overflow-y-auto rounded-lg border border-border">
+                      {available.slice(0, 30).map((center) => (
+                        <li key={center.id}>
+                          <button
+                            type="button"
+                            aria-pressed={chosenId === center.id}
+                            onClick={() => setChosenId(center.id)}
+                            className={"block w-full p-3 text-start text-sm " + (chosenId === center.id ? "bg-primary/10" : "hover:bg-muted/50")}
+                          >
+                            <span className="flex flex-wrap items-center gap-2 font-semibold">
+                              {center.name}
+                              {centerNeedsCheck(center) && <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{ar ? "قيد التوثيق" : "Needs checking"}</span>}
+                            </span>
+                            <span className="mt-1 block break-words">{center.address || (ar ? "بدون عنوان بعد" : "No address yet")}</span>
+                            <span className="mt-0.5 block break-words text-xs text-muted-foreground">{centerPlaceLine(center, locale)}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+
+                <div>
+                  <Button type="button" disabled={!chosenId || linkCenter.isPending} onClick={() => linkCenter.mutate()}>
+                    {ar ? "أضف السنتر المختار" : "Add the selected center"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="rounded-xl border border-border p-3">
+              <Button type="button" variant="outline" onClick={() => setNewOpen(!newOpen)}>
+                {ar ? "السنتر مش في القائمة؟ أضفه" : "Center not in the list? Add it"}
+              </Button>
+              {newOpen && (
+                <div className="mt-3 grid gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    {ar
+                      ? "يُضاف السنتر ويظهر على بطاقتك وفي دليل السناتر فورًا، ويوضع عليه «قيد التوثيق» لحد ما تراجعه الإدارة. الحد ٥ سناتر جديدة يوميًا."
+                      : "The center is added, shows on your card and in the directory right away, and carries «needs checking» until the admins review it. Limit: 5 new centers a day."}
+                  </p>
+                  <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={nName} onChange={(event) => setNName(event.target.value)} />
+                  <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-10 rounded-md border border-input bg-background px-2 text-sm" value={nGov} onChange={(event) => setNGov(event.target.value)}>
+                    <option value="">{ar ? "المحافظة…" : "Governorate…"}</option>
+                    {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+                  </select>
+                  <Input placeholder={ar ? "المنطقة (مثال: مدينة نصر)" : "Area (e.g. Nasr City)"} maxLength={100} value={nArea} onChange={(event) => setNArea(event.target.value)} />
+                  <Input placeholder={ar ? "العنوان بالتفصيل (مطلوب)" : "Street address (required)"} maxLength={200} value={nAddress} onChange={(event) => setNAddress(event.target.value)} />
+                  <Input placeholder={ar ? "هاتف السنتر (اختياري)" : "Center phone (optional)"} dir="ltr" maxLength={20} value={nPhone} onChange={(event) => setNPhone(event.target.value)} />
+                  <div>
+                    <Button type="button" disabled={addNewCenter.isPending} onClick={() => addNewCenter.mutate()}>
+                      {ar ? "حفظ السنتر الجديد" : "Save the new center"}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </div>
-            {cGov && !catalogCenters.isPending && !(catalogCenters.data ?? []).some((c) => c.governorate === cGov) && <p className="text-xs text-muted-foreground">{ar ? "لا توجد سناتر مسجلة في هذه المحافظة بعد." : "No centers listed in this governorate yet."}</p>}
-            <div className="flex flex-wrap gap-2"><Button type="button" disabled={addCenter.isPending} onClick={() => addCenter.mutate()}>{ar ? "إضافة سنتر" : "Add center"}</Button><Button type="button" variant="outline" onClick={() => setNewOpen(!newOpen)}>{ar ? "السنتر مش في القائمة؟ أضفه" : "Center not in the list? Add it"}</Button></div>
-            {newOpen && <div className="grid gap-2 rounded-xl border border-border p-3">
-              <p className="text-xs text-muted-foreground">{ar ? "اختر المحافظة من الأعلى ثم اكتب بيانات السنتر. لو السنتر موجود بنفس الاسم والمنطقة سيُستخدم الموجود. الحد ٥ سناتر جديدة يوميًا." : "Choose the governorate above, then enter the center. If the same name and area already exists, that one is used. Limit: 5 new centers per day."}</p>
-              <Input placeholder={ar ? "اسم السنتر" : "Center name"} maxLength={100} value={nName} onChange={(e) => setNName(e.target.value)} />
-              <Input placeholder={ar ? "المنطقة (مثال: مدينة نصر)" : "Area (e.g. Nasr City)"} maxLength={100} value={nArea} onChange={(e) => setNArea(e.target.value)} />
-              <Input placeholder={ar ? "العنوان" : "Address"} maxLength={200} value={nAddress} onChange={(e) => setNAddress(e.target.value)} />
-              <div><Button type="button" disabled={addNewCenter.isPending} onClick={() => addNewCenter.mutate()}>{ar ? "حفظ السنتر الجديد" : "Save new center"}</Button></div>
-            </div>}
           </>
         )}
       </section>
