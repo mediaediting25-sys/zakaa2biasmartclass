@@ -161,20 +161,51 @@ function buildUser(question: string, entries: RouterEntry[]) {
   return `Question: ${question}\n\nEntries:\n${list}`;
 }
 
-function readSlug(text: string | undefined | null): string | null {
+/**
+ * Reads the chosen slug out of whatever came back. Small models do not always answer in the shape
+ * they were asked for: some send bare JSON, some wrap it in fences or in a sentence, some send the
+ * slug on its own line. Anything that is not one of the slugs we sent is not an answer.
+ */
+function readSlug(text: string | undefined | null, allowed: Set<string>): string | null {
   if (!text) return null;
-  const clean = text.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
-  const start = clean.indexOf("{");
-  const end = clean.lastIndexOf("}");
-  const candidate = start >= 0 && end > start ? clean.slice(start, end + 1) : clean;
-  try {
-    const parsed = JSON.parse(candidate) as { slug?: unknown };
-    if (typeof parsed?.slug === "string") return parsed.slug.trim();
-  } catch {
-    // a model that wrapped the JSON in prose is still usable through the loose match below
+  const accept = (value: string | undefined | null) => {
+    const slug = (value ?? "").trim().replace(/^[«"'`]+|[»"'`]+$/g, "").trim();
+    return slug && allowed.has(slug) ? slug : null;
+  };
+
+  // 1. The shape it was asked for: a JSON object.
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(text.slice(start, end + 1)) as { slug?: unknown };
+      if (typeof parsed?.slug === "string") {
+        const slug = accept(parsed.slug);
+        if (slug) return slug;
+      }
+    } catch {
+      // not valid JSON: keep going
+    }
   }
-  const match = clean.match(/"slug"\s*:\s*"([^"]{1,80})"/);
-  return match ? match[1]!.trim() : null;
+
+  // 2. A "slug": "..." pair anywhere in the text.
+  const pair = text.match(/"slug"\s*:\s*"([^"]{1,80})"/);
+  if (pair) {
+    const slug = accept(pair[1]);
+    if (slug) return slug;
+  }
+
+  // 3. A bare slug, or a line that is only a slug, behind fences, quotes or guillemets.
+  const stripped = text.replace(/```[a-z]*/gi, " ").replace(/[«»]/g, " ");
+  const bare = accept(stripped);
+  if (bare) return bare;
+
+  // 4. Any single token that is exactly one of the slugs we sent.
+  for (const token of stripped.split(/[\s,;:.()\[\]"'`]+/)) {
+    const slug = accept(token);
+    if (slug) return slug;
+  }
+  return null;
 }
 
 function messageText(content: unknown): string {
@@ -280,8 +311,36 @@ async function askCloudflare(question: string, entries: RouterEntry[], deadline:
     },
   );
   if (!res.ok) return null;
-  const data = (await res.json()) as { result?: { response?: string } };
-  return data.result?.response ?? null;
+  const data = (await res.json()) as {
+    result?: unknown;
+    response?: unknown;
+  };
+  return cloudflareText(data);
+}
+
+/**
+ * Workers AI does not answer in one fixed envelope: chat models come back as
+ * { result: { response } }, some as { result: { choices: [{ message: { content } }] } }, and a few
+ * as a bare string. All three are read here rather than betting on one.
+ */
+function cloudflareText(data: unknown): string | null {
+  const body = data as {
+    result?: unknown;
+    response?: unknown;
+  } | null;
+  if (!body) return null;
+  const result = body.result;
+  if (typeof result === "string") return result;
+  if (typeof body.response === "string") return body.response;
+  if (result && typeof result === "object") {
+    const inner = result as { response?: unknown; choices?: { message?: { content?: unknown } }[] };
+    if (typeof inner.response === "string") return inner.response;
+    const content = inner.choices?.[0]?.message?.content;
+    if (typeof content === "string") return content;
+    const joined = messageText(content);
+    if (joined) return joined;
+  }
+  return null;
 }
 
 /**
@@ -322,6 +381,7 @@ async function noteProvider(provider: string): Promise<void> {
 export async function pickEntryWithModel(question: string, entries: RouterEntry[]): Promise<RouterEntry | null> {
   if (!entries.length) return null;
   const bySlug = new Map(entries.map((entry) => [entry.slug, entry]));
+  const allowedSlugs = new Set(bySlug.keys());
   const { entries: chosen } = menuFor(question, entries);
   const deadline = Date.now() + TOTAL_BUDGET_MS;
 
@@ -332,7 +392,7 @@ export async function pickEntryWithModel(question: string, entries: RouterEntry[
   ] as [string, typeof askGemini][]) {
     if (deadline - Date.now() < MIN_SLICE_MS) break;
     try {
-      const slug = readSlug(await ask(question, chosen, deadline));
+      const slug = readSlug(await ask(question, chosen, deadline), allowedSlugs);
       if (!slug || slug.toLowerCase() === "unknown") continue;
       // A slug that was not in the list is not an answer: it is a failure, and it falls through.
       const picked = bySlug.get(slug);
