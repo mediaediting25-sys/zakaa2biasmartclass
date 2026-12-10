@@ -51,6 +51,18 @@ export function parseSubjects(raw: string | string[] | undefined): string[] {
   return [...seen.values()].slice(0, CENTER_SUBJECTS_MAX);
 }
 
+/**
+ * The area column arrives as whatever the source typed: «قسم حلوان», «حي المعادي», «حلوان، القاهرة».
+ * The leading administrative word and a trailing governorate are dropped, because they are not part of
+ * the district's name and they split one district into three filter entries. «مدينة نصر» is left alone:
+ * there the word is part of the name.
+ */
+export function cleanArea(raw: string | undefined): string {
+  const value = (raw ?? "").replace(/\s+/g, " ").trim();
+  const first = value.split(/[,،]/)[0] ?? value;
+  return first.replace(/^(قسم|حي|مركز|إدارة|ادارة)\s+/u, "").trim();
+}
+
 export function cleanPhone(raw: string | undefined): string | null {
   const value = (raw ?? "").trim();
   if (!value) return null;
@@ -121,7 +133,7 @@ function rowFrom(input: CenterFields, governorate: string) {
   return {
     name: input.name.replace(/\s+/g, " ").trim(),
     governorate,
-    area: (input.area ?? "").replace(/\s+/g, " ").trim(),
+    area: cleanArea(input.area),
     address: input.address.replace(/\s+/g, " ").trim(),
     subjects: parseSubjects(input.subjects),
     phone: cleanPhone(input.phone),
@@ -253,7 +265,7 @@ export const adminImportCenters = createServerFn({ method: "POST" })
       const line = index + 1;
       const name = row.name.replace(/\s+/g, " ").trim();
       const governorate = resolveGovernorate(row.governorate);
-      const area = row.area.replace(/\s+/g, " ").trim();
+      const area = cleanArea(row.area);
       const address = row.address.replace(/\s+/g, " ").trim();
       const subjects = parseSubjects(row.subjects);
       const phone = cleanPhone(row.phone);
@@ -304,6 +316,20 @@ export const adminImportCenters = createServerFn({ method: "POST" })
       plan.push({ ...base, action: "create" });
     });
 
+    // What the area column actually says, once folded: this is how a mixed «حلوان» / «قسم حلوان» /
+    // «Helwan» column shows itself before 600 rows land in the directory.
+    const areaCounts = new Map<string, { governorate: string; area: string; count: number }>();
+    for (const row of data.rows) {
+      const governorate = resolveGovernorate(row.governorate);
+      if (!governorate) continue;
+      const area = cleanArea(row.area);
+      const key = `${governorate}|${normalizeText(area)}`;
+      const seen = areaCounts.get(key);
+      if (seen) seen.count += 1;
+      else areaCounts.set(key, { governorate, area, count: 1 });
+    }
+    const areas = [...areaCounts.values()].sort((a, b) => b.count - a.count || a.area.localeCompare(b.area, "ar")).slice(0, 200);
+
     const counts = {
       create: plan.filter((r) => r.action === "create").length,
       update: plan.filter((r) => r.action === "update").length,
@@ -313,7 +339,7 @@ export const adminImportCenters = createServerFn({ method: "POST" })
       total: plan.length,
     };
 
-    if (data.dryRun) return { dryRun: true as const, counts, batch, rows: plan.slice(0, 300) };
+    if (data.dryRun) return { dryRun: true as const, counts, batch, areas, rows: plan.slice(0, 300) };
 
     for (let i = 0; i < creates.length; i += 200) {
       const chunk = creates.slice(i, i + 200);
@@ -325,7 +351,7 @@ export const adminImportCenters = createServerFn({ method: "POST" })
       if (updateError) throw new Error("unavailable");
     }
 
-    return { dryRun: false as const, counts, batch, rows: plan.slice(0, 300), applied: { created: creates.length, updated: updates.length } };
+    return { dryRun: false as const, counts, batch, areas, rows: plan.slice(0, 300), applied: { created: creates.length, updated: updates.length } };
   });
 
 /** Teacher: link an existing center from the directory to his card. */
