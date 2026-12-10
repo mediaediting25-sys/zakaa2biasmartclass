@@ -16,13 +16,23 @@ export async function reserveAi(admin: unknown, userId: string, kind: AiKind, un
   throw new Error(encodeAiLimit(info));
 }
 
-/** Gives the units back. Never throws: a failed refund must not hide the real result. */
-export async function refundAi(admin: unknown, eventId: string | null) {
-  if (!eventId) return;
+/**
+ * Gives the units back. It never throws - a failed refund must not hide the real result - but it is never
+ * silent either: it returns false and logs the event, so a unit a teacher paid for can be found in
+ * ai_usage_events instead of quietly disappearing.
+ */
+export async function refundAi(admin: unknown, eventId: string | null): Promise<boolean> {
+  if (!eventId) return true;
   try {
-    await (admin as Rpc).rpc("refund_ai_usage", { _event: eventId });
-  } catch {
-    /* the reservation stays; an admin can see it in ai_usage_events */
+    const { error } = await (admin as Rpc).rpc("refund_ai_usage", { _event: eventId });
+    if (error) {
+      console.error("[ai] refund_ai_usage failed", { eventId, error: error.message });
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error("[ai] refund_ai_usage threw", { eventId, error: e instanceof Error ? e.message : String(e) });
+    return false;
   }
 }
 
