@@ -252,6 +252,60 @@ async function clearPreviousDrafts(admin: Admin, doc: { id: string }) {
   return warnings;
 }
 
+type CurriculumUnit = ReturnType<typeof CurriculumZ.parse>["units"][number];
+
+/** Pages per analysis call: a small part keeps the model's JSON inside its output limit. */
+const CURRICULUM_PAGES_PER_CALL = 4;
+const CURRICULUM_CHUNK_CHARS = 24_000;
+
+/** Splits the document into page groups small enough that one reply comes back complete. */
+function splitForAnalysis(pages: { page: number; text: string }[], warnings: string[]) {
+  const chunks: { page: number; text: string }[][] = [];
+  let current: { page: number; text: string }[] = [];
+  let chars = 0;
+  for (const page of pages) {
+    const text = page.text.length > CURRICULUM_CHUNK_CHARS ? page.text.slice(0, CURRICULUM_CHUNK_CHARS) : page.text;
+    if (text.length !== page.text.length) {
+      warnings.push(`صفحة ${page.page} أطول من حد التحليل فاتقرأ جزء منها — Page ${page.page} truncated for analysis.`);
+    }
+    if (current.length && (current.length >= CURRICULUM_PAGES_PER_CALL || chars + text.length > CURRICULUM_CHUNK_CHARS)) {
+      chunks.push(current);
+      current = [];
+      chars = 0;
+    }
+    current.push({ page: page.page, text });
+    chars += text.length;
+  }
+  if (current.length) chunks.push(current);
+  return chunks;
+}
+
+const unitKey = (title: string) => cleanArabic(title).replace(/\s+/g, " ").trim();
+
+/** The same unit can come back in two parts: its lessons are merged by title instead of duplicated. */
+function mergeUnits(target: CurriculumUnit[], seen: Map<string, CurriculumUnit>, incoming: CurriculumUnit[]) {
+  for (const unit of incoming) {
+    const key = unitKey(unit.title);
+    const existing = seen.get(key);
+    if (!existing) {
+      const copy: CurriculumUnit = { ...unit, lessons: [...unit.lessons] };
+      seen.set(key, copy);
+      target.push(copy);
+      continue;
+    }
+    existing.description = existing.description ?? unit.description;
+    existing.source_page = existing.source_page ?? unit.source_page;
+    existing.confidence = Math.max(existing.confidence, unit.confidence);
+    const titles = new Set(existing.lessons.map((l) => unitKey(l.title)));
+    for (const lesson of unit.lessons) {
+      const key2 = unitKey(lesson.title);
+      if (titles.has(key2)) continue;
+      titles.add(key2);
+      existing.lessons.push(lesson);
+    }
+  }
+}
+
 export async function extractCurriculum(
   admin: Admin,
   doc: { id: string; course_id: string },
@@ -259,28 +313,35 @@ export async function extractCurriculum(
   language?: "ar" | "en",
 ) {
   const pageMap = new Map(pages.map((p) => [p.page, p.text]));
-  let source = pages.map((p) => `[p.${p.page}]\n${p.text.replace(/\s+/g, " ").trim()}`).join("\n\n");
   const warnings: string[] = [];
-  if (source.length > 180_000) {
-    source = source.slice(0, 180_000);
-    warnings.push("الملف طويل جدًا؛ تم تحليل الجزء الأول فقط — Document truncated for analysis.");
+  const chunks = splitForAnalysis(pages, warnings);
+  if (chunks.length > 1) {
+    warnings.push(`الملف اتقسم ${chunks.length} أجزاء للتحليل والنتايج اتدمجت — File analysed in ${chunks.length} parts and merged.`);
   }
-  const raw = await getProvider().generateJson<unknown>({
-    schemaName: "curriculum",
-    schema: curriculumSchema as unknown as Record<string, unknown>,
-    effort: "medium",
-    system: `You are a meticulous curriculum analyst for K-12 teachers in MENA. Extract the faithful structure of the textbook: units -> lessons -> learning objectives (with a short skill tag). Follow the book's own headings and order.${GROUNDING_RULES}${language ? `\nOUTPUT LANGUAGE OVERRIDE: Write titles, descriptions, summaries and objectives in ${language === "ar" ? "Arabic" : "English"}, regardless of source language. Preserve verbatim source_quote in the original source language. Translate faithfully without adding facts.` : ""}`,
-    user: `SOURCE:\n${source}`,
-  });
-  const parsed = parseCurriculum(raw);
-  warnings.push(...parsed.warnings);
+  const system = `You are a meticulous curriculum analyst for K-12 teachers in MENA. Extract the faithful structure of the textbook: units -> lessons -> learning objectives (with a short skill tag). Follow the book's own headings and order.${GROUNDING_RULES}${language ? `\nOUTPUT LANGUAGE OVERRIDE: Write titles, descriptions, summaries and objectives in ${language === "ar" ? "Arabic" : "English"}, regardless of source language. Preserve verbatim source_quote in the original source language. Translate faithfully without adding facts.` : ""}`;
+  const units: CurriculumUnit[] = [];
+  const seen = new Map<string, CurriculumUnit>();
+  for (const [index, chunk] of chunks.entries()) {
+    const source = chunk.map((p) => `[p.${p.page}]\n${p.text.replace(/\s+/g, " ").trim()}`).join("\n\n");
+    const raw = await getProvider().generateJson<unknown>({
+      schemaName: "curriculum",
+      schema: curriculumSchema as unknown as Record<string, unknown>,
+      effort: "medium",
+      // A part is told which part it is, so it extracts what these pages hold instead of inventing the rest.
+      system: chunks.length > 1 ? `${system}\nPART ${index + 1} OF ${chunks.length}: extract only what these pages contain.` : system,
+      user: `SOURCE:\n${source}`,
+    });
+    const parsed = parseCurriculum(raw);
+    warnings.push(...parsed.warnings);
+    mergeUnits(units, seen, parsed.units);
+  }
   // Re-analysing the same file must replace the drafts it produced last time, not add a second copy.
   warnings.push(...(await clearPreviousDrafts(admin, doc)));
 
   let uPos = 0;
   let lPos = 0;
   let dropped = 0;
-  for (const u of parsed.units) {
+  for (const u of units) {
     const { data: unit, error } = await admin
       .from("units")
       .insert({
@@ -342,7 +403,7 @@ export async function extractCurriculum(
     }
   }
   if (dropped) warnings.push(`تم استبعاد ${dropped} هدف/أهداف لعدم وجود دليل نصي في الكتاب.`);
-  return { units: parsed.units.length, lessons: lPos, warnings };
+  return { units: units.length, lessons: lPos, warnings };
 }
 
 /* ---------- Grounded question generation + verifier ---------- */
