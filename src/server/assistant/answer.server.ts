@@ -400,6 +400,8 @@ export type RankedEntry = {
   titleHits: number;
   /** The part of the score that came from the person's role, which is not a topic. */
   roleBonus: number;
+  /** How much of the question one of this entry's own stored questions already covers (0 to 1). */
+  phrasingOverlap: number;
 };
 
 /** Scores every entry against one question. Exported so the matching can be tested without a server. */
@@ -429,7 +431,19 @@ export function rankEntries(
       const screenBonus = screen && row.screens.some((path) => path && path !== "/" && screen.startsWith(path)) ? SCREEN_BONUS : 0;
       const roleBonus = row.audience.some((audience) => roles.includes(audience)) ? ROLE_BONUS : 0;
       const titleHits = tokensOf(`${row.title_ar} ${row.title_en}`).filter((token) => asked.includes(token)).length;
-      return { row, score: base * topic + phrasingBonus(questionText, row) + screenBonus + roleBonus, titleHits, roleBonus };
+      // How completely the person reproduced one of this entry's own stored questions: «الباقات ايه»
+      // is not stored anywhere, but «الباقات كام» is and it is all question, while the student-limit
+      // entry only shares one word of «حد الطلاب في الباقة». Measured against the stored question's
+      // own length, so a long stored question cannot win on one shared word.
+      let phrasingOverlap = 0;
+      for (const stored of [...row.questions_ar, ...row.questions_en]) {
+        const storedTokens = tokensOf(stored);
+        if (!storedTokens.length) continue;
+        const shared = storedTokens.filter((token) => asked.includes(token)).length;
+        const overlap = shared / storedTokens.length;
+        if (overlap > phrasingOverlap) phrasingOverlap = overlap;
+      }
+      return { row, score: base * topic + phrasingBonus(questionText, row) + screenBonus + roleBonus, titleHits, roleBonus, phrasingOverlap };
     })
     .sort((left, right) => right.score - left.score);
 }
@@ -466,13 +480,21 @@ export function decide(ranked: RankedEntry[]): ZekoEntryRow | null {
 
   const close = ranked.filter((entry) => best.score - entry.score < TIE_MARGIN).slice(0, 3);
   const withoutRole = (entry: RankedEntry) => entry.score - entry.roleBonus;
-  const byTopic = [...close].sort((left, right) => right.titleHits - left.titleHits || withoutRole(right) - withoutRole(left));
+  const byTopic = [...close].sort(
+    (left, right) =>
+      right.titleHits - left.titleHits ||
+      right.phrasingOverlap - left.phrasingOverlap ||
+      withoutRole(right) - withoutRole(left),
+  );
   const winner = byTopic[0]!;
   const second = byTopic[1];
   if (!second) return winner.row;
   // The question has to touch the winner's topic and not the runner-up's.
   if (winner.titleHits > second.titleHits) return winner.row;
-  // Same topic signal on both: only a clear lead once the role bonus is taken out is good enough.
+  // Same topic on both («الباقات ايه» fits the pricing entry and the student-limit entry): the
+  // entry that already stores this question in its own words wins, and nothing else has to be tuned.
+  if (winner.phrasingOverlap > second.phrasingOverlap) return winner.row;
+  // Neither the topic nor the stored questions settle it: only a clear lead without the role bonus.
   if (withoutRole(winner) - withoutRole(second) >= TIE_MARGIN && withoutRole(winner) >= CLEAR_MATCH) return winner.row;
   return null;
 }
@@ -565,19 +587,55 @@ function allowedFrom(ip: string) {
   return bucket.count <= PER_IP_PER_MINUTE;
 }
 
+type AnswerKind =
+  | "matcher"
+  | "model"
+  | "refused"
+  | "rate_limited"
+  | "router_skipped"
+  | "router_slow"
+  | "router_junk";
+
+/** The counter gets this long, and no longer. The answer is already decided by then. */
+const NOTE_BUDGET_MS = 400;
+
+/** Runs a promise but never waits longer than the budget for it. */
+async function withBudget<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise<T | undefined>((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(undefined);
+      },
+    );
+  });
+}
+
 /**
- * One counter per answer, so we can see from the database which layer answered in production, and
- * whether the model layer is running at all. It counts answers, never questions: no text, no user,
- * no id, one row per day (public.zeko_answer_stats). A counter must never be able to break an
- * answer, so it is fire-and-forget and it swallows its own errors.
+ * One counter per answer, so the database can say which layer answered in production, and whether
+ * the model layer runs at all. It counts answers, never questions: no text, no user, no id, one row
+ * per day (public.zeko_answer_stats).
+ *
+ * This is awaited, not fired and forgotten: a serverless runtime can freeze the request as soon as
+ * the response is sent, and an unawaited call never lands. It is capped at NOTE_BUDGET_MS so a slow
+ * counter cannot hold the panel. A failure here can never change the answer, which is already
+ * decided, so the error is dropped, but the call itself is made: a client without rpc is checked
+ * for explicitly instead of being skipped by an optional call.
  */
-function noteAnswer(kind: "matcher" | "model" | "refused" | "rate_limited") {
-  try {
-    const stats = supabaseAdmin as unknown as { rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown> };
-    void stats.rpc?.("zeko_bump", { p_kind: kind })?.catch(() => undefined);
-  } catch {
-    // never in the way of an answer
-  }
+async function noteAnswer(kind: AnswerKind): Promise<void> {
+  const client = supabaseAdmin as unknown as {
+    rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  };
+  if (typeof client.rpc !== "function") return;
+  await withBudget(
+    Promise.resolve().then(() => client.rpc!("zeko_bump", { p_kind: kind })),
+    NOTE_BUDGET_MS,
+  );
 }
 
 export async function answerZeko(question: string, screen?: string): Promise<ZekoResult> {
@@ -585,13 +643,19 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   const lang = languageOf(question);
   const ip = (getRequest()?.headers?.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
   if (!allowedFrom(ip)) {
-    noteAnswer("rate_limited");
+    await noteAnswer("rate_limited");
     return { kind: "refused", reason: "rate_limited", supportWhatsapp, lang };
   }
 
   const questionText = normalize(question);
-  if (!questionText) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
-  if (isOutOfScope(questionText)) return { kind: "refused", reason: "out_of_scope", supportWhatsapp, lang };
+  if (!questionText) {
+    await noteAnswer("refused");
+    return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+  }
+  if (isOutOfScope(questionText)) {
+    await noteAnswer("refused");
+    return { kind: "refused", reason: "out_of_scope", supportWhatsapp, lang };
+  }
 
   const [caller, entries] = await Promise.all([callerRoles(), loadEntries()]);
   const roles = caller.roles;
@@ -607,27 +671,33 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   if (!tokensOf(question).length) {
     const only = phrasingOnlyMatch(visible, questionText);
     if (!only) {
-      noteAnswer("refused");
+      await noteAnswer("refused");
       return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
     }
-    noteAnswer("matcher");
+    await noteAnswer("matcher");
     return { kind: "answer", entry: only, supportWhatsapp, lang };
   }
 
   const entry = decide(rankEntries(visible, question, screen, roles, entries));
   if (entry) {
-    noteAnswer("matcher");
+    await noteAnswer("matcher");
     return { kind: "answer", entry, supportWhatsapp, lang };
   }
 
   // Layer 2: the matcher is not sure. A small model reads the question and picks one entry from
   // the list the person is allowed to see, and only the slug comes back: the answer shown is still
   // the steps stored in the database. Slow, broken or off-list means the same refusal as before.
+  const routerStartedAt = Date.now();
   const picked = await pickEntryWithModel(questionText, visible);
+  const routerMs = Date.now() - routerStartedAt;
   if (picked) {
-    noteAnswer("model");
+    await noteAnswer("model");
     return { kind: "answer", entry: picked, supportWhatsapp, lang };
   }
-  noteAnswer("refused");
+  // Why the model layer gave nothing, so the counters can tell the three cases apart: no provider
+  // was even tried (no key), the budget ran out (a provider hung), or the model replied with
+  // something unusable (empty, not JSON, "unknown", or a slug that was not in the list).
+  const routerOutcome: AnswerKind = routerMs < 150 ? "router_skipped" : routerMs >= 2000 ? "router_slow" : "router_junk";
+  await Promise.all([noteAnswer(routerOutcome), noteAnswer("refused")]);
   return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
 }
