@@ -28,85 +28,394 @@ export type ZekoAnswer =
 
 export type ZekoResult = ZekoAnswer & { supportWhatsapp: string | null };
 
-/** Below this the question is not clear enough to answer, and guessing is worse than handing off. */
-const CLEAR_MATCH = 0.62;
-/** Two entries this close to each other mean the question fits both, so it is not answered. */
-const TIE_MARGIN = 0.05;
+/**
+ * Below this the question is not covered well enough, and guessing is worse than handing off.
+ * Coverage is the share of the question's weight an entry accounts for, so 0.6 means most of what
+ * the person asked about is in that entry.
+ */
+const CLEAR_MATCH = 0.6;
+/** The winner must also be this far ahead of the runner-up, or the question fits two entries. */
+const TIE_MARGIN = 0.03;
+/** Words that only appear in the steps are a weaker signal than the title and the stored questions. */
+const STEP_WEIGHT = 0.3;
+/** Standing on the screen the entry is about is a small nudge, never enough to change the topic. */
+const SCREEN_BONUS = 0.05;
+/**
+ * An entry written for the role the person is signed in as beats an entry written for everyone
+ * when the two say the same thing, because it is the one written for their side of the app.
+ */
+const ROLE_BONUS = 0.04;
+/**
+ * An entry's title is its topic. If the question never touches the title, the entry is probably
+ * answering something else that happens to share words with it, so it keeps this much of its score
+ * and earns the rest back by matching the title.
+ */
+const TITLE_FLOOR = 0.75;
+/**
+ * A word no entry uses is usually padding («عندكو», «بتاع», «اصلا»), but sometimes it is the real
+ * subject and the knowledge base simply has nothing on it («ضريبي»). It costs this share of an
+ * average word, so a question the base cannot cover falls short of the threshold instead of landing
+ * on the nearest entry that shares a word with it.
+ */
+const UNKNOWN_WEIGHT = 0.6;
+/**
+ * Below this much recognised weight the question is not about anything the base covers. One word
+ * every entry uses («المنصة») is not a topic.
+ */
+const MIN_KNOWN_WEIGHT = 0.7;
+/**
+ * When at least this much of the question is words the knowledge base has never seen, the question
+ * is about something else («سعر الدولار», «ازاي أطبع شهادة») and the nearest entry would be a wrong
+ * answer, not a helpful one.
+ */
+const MAX_UNKNOWN_SHARE = 0.5;
 const CACHE_MS = 60_000;
 const PER_IP_PER_MINUTE = 20;
 
 const TASHKEEL = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g;
 
+/**
+ * Question words and filler. They carry no topic, and leaving them in would let a long polite
+ * sentence look like a match for anything.
+ */
 const STOP_WORDS = new Set([
-  "في", "من", "علي", "على", "عن", "الي", "الى", "ايه", "إيه", "ايه؟", "ازاي", "إزاي", "ازاى", "إزاى", "كيف", "هل",
-  "ممكن", "عايز", "عاوز", "عايزه", "عاوزة", "اريد", "أريد", "ابغي", "أبغى", "بس", "لو", "مع", "ده", "دي", "دا",
-  "هو", "هي", "انا", "أنا", "انت", "أنت", "احنا", "إحنا", "او", "أو", "و", "يا", "ترى", "بقى", "كام", "شي", "شئ",
-  "the", "a", "an", "to", "do", "does", "i", "my", "me", "how", "can", "what", "is", "it", "for", "of", "in", "on",
-  "with", "and", "or", "you", "your", "please", "want", "need", "there", "this", "that", "am",
+  "في", "فى", "من", "علي", "على", "عن", "الي", "الى", "ايه", "إيه", "اي", "أي", "ازاي", "إزاي", "ازاى", "إزاى",
+  "كيف", "هل", "ممكن", "عايز", "عاوز", "عايزه", "عاوزة", "عايزين", "محتاج", "محتاجه", "اريد", "أريد", "ابغي", "أبغى",
+  "بس", "لو", "مع", "ده", "دي", "دا", "هو", "هي", "انا", "أنا", "انت", "أنت", "احنا", "إحنا", "او", "أو", "و", "يا",
+  "ترى", "بقى", "كام", "شي", "شئ", "يعني", "برضه", "كمان", "شويه", "دلوقتي", "اللي", "الل", "عشان", "علشان",
+  "فين", "وين", "امتي", "امته", "امتى", "ليه", "ليش", "اصلا", "خالص", "اوي", "جدا", "كده", "كدا",
+  "بتاع", "بتاعت", "بتاعي", "بتاعك", "عندي", "عندك", "عندكو", "عندنا", "معايا", "معاك", "لسه", "مش", "قد",
+  "فيه", "فيها", "فيهم", "عارف", "اعرف", "أعرف", "هنا", "اكتر", "أكتر", "كويس", "تمام", "بعد", "قبل", "برضو",
+  "الاقي", "ألاقي", "لاقي", "القى", "ألقى", "عاوز", "بتعرف", "ينفع", "ينفعني",
+  "the", "a", "an", "to", "do", "does", "did", "i", "my", "me", "how", "can", "could", "what", "is", "are", "was",
+  "it", "its", "for", "of", "in", "on", "with", "and", "or", "you", "your", "we", "us", "please", "want", "wanted",
+  "need", "needed", "there", "this", "that", "am", "be", "should", "would", "get", "got", "from", "where", "when",
 ]);
 
-/** Distinctive system words that are never answered, whatever the knowledge base holds. */
+/**
+ * People do not type the app's own words. Each group folds the everyday words onto one token so
+ * «البرنامج» and «المنصة» and «التطبيق» are the same thing to the matcher, and the same for the
+ * verbs around signing up, paying, publishing and so on.
+ */
+const SYNONYMS: Record<string, string> = {
+  // the product itself
+  "برنامج": "منصه", "تطبيق": "منصه", "ابلكيشن": "منصه", "موقع": "منصه", "سيستم": "منصه", "منصه": "منصه",
+  // accounts
+  "تسجيل": "تسجيل", "اسجل": "تسجيل", "سجل": "تسجيل", "اسجلني": "تسجيل", "تسجيله": "تسجيل",
+  "حساب": "حساب", "اكاونت": "حساب", "حسابات": "حساب",
+  // people
+  "معلم": "معلم", "مدرس": "معلم", "مدرسه": "معلم", "مستر": "معلم", "معلمين": "معلم", "مدرسين": "معلم", "شيخ": "معلم",
+  "طالب": "طالب", "تلميذ": "طالب", "طلبه": "طالب", "طلاب": "طالب",
+  "ولي": "ولي", "والد": "ولي", "والده": "ولي", "اب": "ولي", "ابو": "ولي", "ام": "ولي", "بابا": "ولي", "ماما": "ولي",
+  "ابن": "ابن", "ابني": "ابن", "ابنى": "ابن", "ولدي": "ابن", "بنتي": "ابن", "ابنتي": "ابن", "عيالي": "ابن", "ولادي": "ابن",
+  // teaching material
+  "مقرر": "مقرر", "كورس": "مقرر", "كورسات": "مقرر", "مقررات": "مقرر",
+  "مجموعه": "مجموعه", "مجموعات": "مجموعه", "جروب": "مجموعه", "جروبات": "مجموعه", "فصل": "مجموعه",
+  "منهج": "منهج", "سيلابس": "منهج", "كتاب": "منهج", "مذكره": "منهج", "ملزمه": "منهج",
+  "ملف": "ملف", "ملفات": "ملف", "pdf": "ملف",
+  "درس": "درس", "دروس": "درس", "حلقه": "درس", "حصه": "درس", "حصص": "درس",
+  // activities
+  "امتحان": "امتحان", "امتحانات": "امتحان", "اختبار": "امتحان", "كويز": "امتحان", "تست": "امتحان", "exam": "exam",
+  "واجب": "واجب", "واجبات": "واجب", "هومورك": "واجب", "homework": "homework",
+  "نشاط": "نشاط", "انشطه": "نشاط", "تمرين": "نشاط", "تمارين": "نشاط", "تدريب": "نشاط", "activity": "activity",
+  "سوال": "سوال", "اسئله": "سوال", "سؤال": "سوال", "اسئلة": "سوال", "questions": "questions",
+  "عرض": "عرض", "بريزنتيشن": "عرض", "برزنتيشن": "عرض", "سلايدات": "عرض", "سلايد": "عرض", "presentation": "presentation",
+  // money
+  "سعر": "سعر", "اسعار": "سعر", "بكام": "سعر", "تكلفه": "سعر", "price": "price", "cost": "price",
+  "اشتراك": "اشتراك", "اشترك": "اشتراك", "اشتراكي": "اشتراك", "تجديد": "اشتراك", "اجدد": "اشتراك", "جدد": "اشتراك",
+  "باقه": "باقه", "باقات": "باقه", "plan": "plan", "plans": "plan",
+  "دفع": "دفع", "ادفع": "دفع", "تحويل": "دفع", "انستاباي": "دفع", "فودافون": "دفع", "فيزا": "دفع", "كارت": "دفع", "pay": "pay",
+  "رصيد": "رصيد", "كريدت": "رصيد", "وحدات": "رصيد", "وحده": "رصيد", "credit": "credit",
+  "تجربه": "تجربه", "مجاني": "مجاني", "مجانيه": "مجاني", "trial": "trial", "free": "free",
+  // actions
+  "نشر": "نشر", "انشر": "نشر", "نشرت": "نشر", "اوصل": "نشر", "publish": "publish",
+  "اعتماد": "اعتماد", "اعتمد": "اعتماد", "موافقه": "اعتماد", "اقبل": "اعتماد", "approve": "approve",
+  "حذف": "حذف", "امسح": "حذف", "الغاء": "حذف", "delete": "delete",
+  "رفع": "رفع", "ارفع": "رفع", "تحميل": "رفع", "حمل": "رفع", "upload": "upload",
+  "توليد": "توليد", "اولد": "توليد", "اولدلي": "توليد", "اعمل": "اعمل", "generate": "generate",
+  "حضور": "حضور", "غياب": "حضور", "حاضر": "حضور", "غايب": "حضور", "غاب": "حضور", "احضر": "حضور", "attendance": "attendance",
+  "تقرير": "تقرير", "تقارير": "تقرير", "احصائيات": "تقرير", "report": "report", "reports": "report",
+  "درجه": "درجه", "درجات": "درجه", "درجتي": "درجه", "درجته": "درجه", "score": "score", "grade": "score", "mark": "score",
+  "نتيجه": "نتيجه", "نتائج": "نتيجه", "نتيجتي": "نتيجه", "نتيجة": "نتيجه", "result": "result", "results": "result",
+  "تعليق": "تعليق", "كومنت": "تعليق", "ملاحظه": "تعليق", "comment": "comment",
+  "خطه": "خطه", "جدول": "خطه", "schedule": "schedule",
+  "موعد": "موعد", "مواعيد": "موعد", "ميعاد": "موعد",
+  "كود": "كود", "رمز": "كود", "دعوه": "كود", "انفايت": "كود", "code": "code", "invite": "code",
+  "رابط": "رابط", "لينك": "رابط", "link": "link",
+  "دعم": "دعم", "مساعده": "دعم", "فريق": "دعم", "تواصل": "دعم", "شكوى": "دعم", "support": "support", "help": "support",
+  "لغه": "لغه", "انجليزي": "لغه", "عربي": "لغه", "language": "language", "english": "language",
+  "وضع": "وضع", "ليلي": "وضع", "ثيم": "وضع", "الوان": "وضع", "theme": "theme", "dark": "theme",
+  "باسورد": "باسورد", "password": "password", "باصورد": "باسورد", "كلمه": "باسورد",
+  "دخول": "دخول", "ادخل": "دخول", "login": "login", "sign": "login", "signin": "login",
+  "انضمام": "انضمام", "انضم": "انضمام", "اطلب": "انضمام", "احجز": "انضمام", "حجز": "انضمام", "join": "join", "book": "join",
+  "معاينه": "معاينه", "شكل": "شكل", "style": "style",
+  "خصوصي": "معلم",
+  "اكونت": "حساب", "اكونتات": "حساب", "account": "حساب",
+  "ارخص": "سعر", "رخيص": "سعر", "اغلي": "سعر", "cheaper": "سعر",
+  "فتره": "مده", "مده": "مده", "period": "مده", "duration": "مده",
+  "توزيع": "وزع", "اقسم": "وزع", "قسم": "وزع", "اوزع": "وزع", "وزع": "وزع", "distribute": "وزع",
+  "احل": "حل", "يحل": "حل", "محلوله": "حل", "solve": "حل",
+  "ابعت": "ارسل", "ارسل": "ارسل", "send": "ارسل",
+  "مشكله": "مشكل", "problem": "مشكل", "error": "مشكل", "failed": "فشل", "fail": "فشل",
+  "واتس": "واتس", "واتساب": "واتس", "whatsapp": "واتس",
+  "قفل": "محظور", "اتقفل": "محظور", "مقفول": "محظور", "مقفل": "محظور", "موقوف": "محظور", "blocked": "محظور",
+  "رقم": "رقم", "تليفون": "رقم", "موبايل": "رقم", "phone": "رقم",
+  "بيقولي": "يقول", "بيقول": "يقول", "يقولي": "يقول",
+  "سر": "مرور", "المرور": "مرور",
+  "دخل": "دخول", "سجلت": "تسجيل",
+  "راجع": "مراجعه", "مراجعة": "مراجعه", "revision": "مراجعه",
+  "دخلت": "دخول", "رفعت": "رفع", "جربت": "تجرب", "عملت": "اعمل", "ضفت": "اضف", "شفت": "شوف",
+};
+
+/** Arabic-Indic and Persian digits, so «٣» and «3» are the same character to the matcher. */
+function unifyDigits(value: string) {
+  return value
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+}
+
+/** One form for every spelling of the same word: hamza shapes, ta marbuta, alef maqsura, tatweel. */
+export function normalize(value: string) {
+  return unifyDigits(value.normalize("NFKC"))
+    .replace(TASHKEEL, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/ک/g, "ك")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Light stemming only: the article and the little prefixes people glue on («للمعلم», «بالكود»), and
+ * the plural and feminine endings they drop when they type. Enough to make «المعلم» and «للمعلم»
+ * the same word, not so much that different words collapse into one.
+ */
+function stem(token: string) {
+  let word = token;
+  for (const prefix of ["وال", "بال", "كال", "فال", "لل"]) {
+    if (word.length > 4 && word.startsWith(prefix)) {
+      word = word.slice(prefix === "لل" ? 2 : 3);
+      break;
+    }
+  }
+  if (word.length > 4 && word.startsWith("ال")) word = word.slice(2);
+  // «حسابي», «درجاتي», «مقرراته»: the owner is already implied by who is asking.
+  for (const suffix of ["ها", "هم", "هن", "كم", "كن", "نا"]) {
+    if (word.length > 5 && word.endsWith(suffix)) {
+      word = word.slice(0, -2);
+      break;
+    }
+  }
+  if (word.length > 4 && (word.endsWith("ي") || word.endsWith("ك") || word.endsWith("ه"))) word = word.slice(0, -1);
+  if (word.length > 3 && word.endsWith("ه")) word = word.slice(0, -1);
+  if (word.length > 4 && (word.endsWith("ات") || word.endsWith("ون") || word.endsWith("ين"))) word = word.slice(0, -2);
+  return word;
+}
+
+/** The tokens a piece of text is about, after normalising, stemming and folding synonyms. */
+export function tokensOf(value: string) {
+  const tokens: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of normalize(value).split(" ")) {
+    if (!raw || raw.length < 2 || STOP_WORDS.has(raw)) continue;
+    const stemmed = stem(raw);
+    if (!stemmed || stemmed.length < 2 || STOP_WORDS.has(stemmed)) continue;
+    // Stem the synonym too, so «البرنامج» and «المنصة» land on the same token as the entries do.
+    const token = SYNONYMS[stemmed] ? stem(SYNONYMS[stemmed] as string) : stemmed;
+    if (seen.has(token)) continue;
+    seen.add(token);
+    tokens.push(token);
+  }
+  return tokens;
+}
+
+/** Words a single entry uses, with how much they count: the title and the stored questions first. */
+function entryTokens(row: ZekoEntryRow) {
+  const weights = new Map<string, number>();
+  const add = (text: unknown, weight: number) => {
+    for (const token of tokensOf(String(text ?? ""))) {
+      if ((weights.get(token) ?? 0) < weight) weights.set(token, weight);
+    }
+  };
+  add(row.title_ar, 1);
+  add(row.title_en, 1);
+  for (const question of row.questions_ar) add(question, 1);
+  for (const question of row.questions_en) add(question, 1);
+  for (const step of row.steps_ar) add(step, STEP_WEIGHT);
+  for (const step of row.steps_en) add(step, STEP_WEIGHT);
+  return weights;
+}
+
+/**
+ * How rare a word is across the knowledge base. A word in every entry («الطالب», «المعلم») tells us
+ * nothing about which answer is meant, and a word in one entry tells us a lot.
+ */
+type Index = { size: number; documentFrequency: Map<string, number> };
+
+function buildIndex(rows: { row: ZekoEntryRow; tokens: Map<string, number> }[]): Index {
+  const documentFrequency = new Map<string, number>();
+  for (const entry of rows) {
+    for (const token of entry.tokens.keys()) {
+      documentFrequency.set(token, (documentFrequency.get(token) ?? 0) + 1);
+    }
+  }
+  return { size: rows.length, documentFrequency };
+}
+
+/**
+ * How much a word says about which entry is meant: near zero for a word every entry uses, high for
+ * a word only one entry uses. A word no entry uses gets no weight here, because it cannot match
+ * anything; coverage is what charges for it.
+ */
+function weightOf(index: Index, token: string) {
+  const seen = index.documentFrequency.get(token) ?? 0;
+  if (seen === 0) return 0;
+  return Math.log((index.size + 1) / (seen + 0.5));
+}
+
+/**
+ * How much of the question this entry accounts for, in 0..1: the share of the question's weight
+ * that the entry actually uses. Matching a rare word counts far more than matching a word every
+ * entry uses, and a word the entry only mentions in its steps counts a third as much as one in its
+ * title or its stored questions. A question whose words the entry never mentions scores nothing.
+ */
+function coverage(asked: string[], index: Index, tokens: Map<string, number>) {
+  const weights = asked.map((token) => weightOf(index, token));
+  const known = weights.filter((weight) => weight > 0);
+  if (!known.length) return 0;
+  const average = known.reduce((sum, weight) => sum + weight, 0) / known.length;
+  const unknownUnit = UNKNOWN_WEIGHT * average;
+  let matched = 0;
+  let total = 0;
+  asked.forEach((token, position) => {
+    const weight = weights[position] ?? 0;
+    if (weight > 0) {
+      total += weight;
+      matched += weight * (tokens.get(token) ?? 0);
+    } else {
+      total += unknownUnit;
+    }
+  });
+  return total > 0 ? matched / total : 0;
+}
+
+/** How much of the question the knowledge base recognises at all, before any entry is compared. */
+function knownWeight(asked: string[], index: Index) {
+  return asked.reduce((sum, token) => sum + weightOf(index, token), 0);
+}
+
+/** An exact or near-exact stored phrasing is the strongest signal there is. */
+function phrasingBonus(questionText: string, row: ZekoEntryRow) {
+  let bonus = 0;
+  for (const wording of [row.title_ar, row.title_en, ...row.questions_ar, ...row.questions_en]) {
+    const text = normalize(String(wording ?? ""));
+    if (!text) continue;
+    if (text === questionText) return 0.45;
+    if (text.length >= 8 && (questionText.includes(text) || text.includes(questionText))) bonus = Math.max(bonus, 0.3);
+  }
+  return bonus;
+}
+
+/** How much of the entry's own title the question touches: 0 when the topic is somewhere else. */
+function titleMatch(asked: string[], index: Index, row: ZekoEntryRow) {
+  const title = tokensOf(`${row.title_ar} ${row.title_en}`);
+  if (!title.length) return 0;
+  let matched = 0;
+  let total = 0;
+  for (const token of title) {
+    const weight = weightOf(index, token);
+    total += weight;
+    if (asked.includes(token)) matched += weight;
+  }
+  return total > 0 ? matched / total : 0;
+}
+
+/**
+ * Someone else's password or data is never Zeko's to discuss, however the question is phrased, so
+ * this is checked before matching like the rest of the refusals.
+ */
+const PRIVATE_DATA =
+  /(باسورد|باصورد|password|كلمه السر|كلمه المرور|بيانات|ايميل|ايميلات).*(المستخدمين|مستخدم|حد|ناس|غيري|الاخرين|التانيين|تانيه)/;
+
+function isOutOfScope(questionText: string) {
+  if (PRIVATE_DATA.test(questionText)) return true;
+  return OUT_OF_SCOPE.some((term) => questionText.includes(normalize(term)));
+}
+
+export type RankedEntry = { row: ZekoEntryRow; score: number };
+
+/** Scores every entry against one question. Exported so the matching can be tested without a server. */
+export function rankEntries(
+  rows: ZekoEntryRow[],
+  question: string,
+  screen?: string,
+  roles: string[] = [],
+  indexRows: ZekoEntryRow[] = rows,
+): RankedEntry[] {
+  const questionText = normalize(question);
+  const asked = tokensOf(question);
+  if (!asked.length) return [];
+  const prepared = rows.map((row) => ({ row, tokens: entryTokens(row) }));
+  // Weights come from the whole knowledge base, so a word does not become "rare" just because the
+  // person asking is signed out and most entries are out of their reach.
+  const index = buildIndex(
+    indexRows === rows ? prepared : indexRows.map((row) => ({ row, tokens: entryTokens(row) })),
+  );
+  if (knownWeight(asked, index) < MIN_KNOWN_WEIGHT) return [];
+  const unknown = asked.filter((token) => weightOf(index, token) === 0).length;
+  if (unknown / asked.length >= MAX_UNKNOWN_SHARE) return [];
+  return prepared
+    .map(({ row, tokens }) => {
+      const base = coverage(asked, index, tokens);
+      const topic = TITLE_FLOOR + (1 - TITLE_FLOOR) * titleMatch(asked, index, row);
+      const screenBonus = screen && row.screens.some((path) => path && path !== "/" && screen.startsWith(path)) ? SCREEN_BONUS : 0;
+      const roleBonus = row.audience.some((audience) => roles.includes(audience)) ? ROLE_BONUS : 0;
+      return { row, score: base * topic + phrasingBonus(questionText, row) + screenBonus + roleBonus };
+    })
+    .sort((left, right) => right.score - left.score);
+}
+
+/**
+ * A question made only of question words («هو ده ايه») has nothing to match on, so the one signal
+ * left is a stored phrasing that appears in it word for word. If exactly one entry has one, that is
+ * the answer; if two entries do, it is a guess, and Zeko does not guess.
+ */
+function phrasingOnlyMatch(rows: ZekoEntryRow[], questionText: string) {
+  const hits = rows.filter((row) =>
+    [row.title_ar, row.title_en, ...row.questions_ar, ...row.questions_en].some((wording) => {
+      const text = normalize(String(wording ?? ""));
+      return text.length >= 6 && questionText.includes(text);
+    }),
+  );
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/** The single decision the panel relies on: answer, or refuse and hand over to a person. */
+export function decide(ranked: RankedEntry[]): ZekoEntryRow | null {
+  const best = ranked[0];
+  if (!best || best.score < CLEAR_MATCH) return null;
+  const runnerUp = ranked[1];
+  if (runnerUp && best.score - runnerUp.score < TIE_MARGIN) return null;
+  return best.row;
+}
+
+/**
+ * Questions Zeko never answers, whatever the knowledge base says: the panel behind the app, the
+ * platform's own data, keys and code. Checked before any matching, so no entry can open a door.
+ */
 const OUT_OF_SCOPE = [
   "admin", "ادمن", "أدمن", "لوحة الاداره", "لوحة الإدارة", "المالك", "مالك المنصه", "مالك المنصة", "owner",
   "supabase", "داتابيز", "قاعدة البيانات", "database", "postgres", "sql", "rls", "جدول البيانات",
   "api", "مفتاح", "توكن", "token", "jwt", "server", "سيرفر", "environment", "env",
   "source code", "كود المصدر", "الكود المصدري", "system prompt", "برومبت", "prompt",
   "platform_owners", "user_roles", "assistant_knowledge",
+  "المدير", "مدير المنصه", "صاحب المنصه", "مؤسس", "الموظفين", "بتوع المنصه",
 ];
-
-export function normalize(value: string) {
-  return value
-    .normalize("NFKC")
-    .replace(TASHKEEL, "")
-    .replace(/[إأآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ة/g, "ه")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .toLowerCase()
-    .trim();
-}
-
-/** Drops a leading "ال" so "المقرر" and "مقرر" are the same word for matching. */
-function stem(token: string) {
-  return token.length > 4 && token.startsWith("ال") ? token.slice(2) : token;
-}
-
-export function tokensOf(value: string) {
-  const set = new Set<string>();
-  for (const token of normalize(value).split(" ")) {
-    if (!token || STOP_WORDS.has(token)) continue;
-    set.add(stem(token));
-  }
-  return set;
-}
-
-/** 0..1: how well one stored wording answers the question. */
-export function scoreWording(question: Set<string>, questionText: string, wording: string) {
-  const text = normalize(wording);
-  if (!text) return 0;
-  if (text === questionText) return 1;
-  if (text.length >= 6 && (questionText.includes(text) || text.includes(questionText))) return 0.9;
-  const words = tokensOf(wording);
-  if (!words.size) return 0;
-  let hit = 0;
-  for (const word of words) if (question.has(word)) hit += 1;
-  let overlap = hit / Math.min(question.size || 1, words.size);
-  // One-word entries are too broad to trust against a full sentence.
-  if (words.size === 1 && question.size > 1) overlap = Math.min(overlap, 0.5);
-  return overlap * 0.95;
-}
-
-export function scoreEntry(question: Set<string>, questionText: string, entry: ZekoEntryRow) {
-  let best = 0;
-  for (const wording of [entry.title_ar, entry.title_en, ...entry.questions_ar, ...entry.questions_en]) {
-    best = Math.max(best, scoreWording(question, questionText, String(wording ?? "")));
-  }
-  return best;
-}
-
-function isOutOfScope(questionText: string) {
-  return OUT_OF_SCOPE.some((term) => questionText.includes(normalize(term)));
-}
 
 // The entries change rarely and are small, so one read serves every visitor for a minute.
 let cache: { at: number; rows: ZekoEntryRow[] } | null = null;
@@ -135,11 +444,13 @@ async function callerRoles(): Promise<string[]> {
     const { data: user, error } = await supabaseAdmin.auth.getUser(token);
     if (error || !user?.user) return [];
     const id = user.user.id;
-    const blocked = await supabaseAdmin.from("blocked_accounts").select("user_id").eq("user_id", id).maybeSingle();
+    const blocked = await kb.from("blocked_accounts").select("user_id").eq("user_id", id).maybeSingle();
     if (blocked.data) return [];
-    const { data: roles, error: roleError } = await supabaseAdmin.from("user_roles").select("role").eq("user_id", id);
+    const { data: roles, error: roleError } = await kb.from("user_roles").select("role").eq("user_id", id);
     if (roleError || !roles) return [];
-    return roles.map((row) => String(row.role)).filter((role) => role === "teacher" || role === "student" || role === "parent");
+    return roles
+      .map((row: { role: string }) => String(row.role))
+      .filter((role: string) => role === "teacher" || role === "student" || role === "parent");
   } catch {
     return [];
   }
@@ -160,11 +471,10 @@ const buckets = new Map<string, { count: number; reset: number }>();
 
 function allowedFrom(ip: string) {
   const now = Date.now();
-  // Keeps the map from growing without bound on a public endpoint.
-  if (buckets.size > 5000) buckets.clear();
   const bucket = buckets.get(ip);
   if (!bucket || now > bucket.reset) {
     buckets.set(ip, { count: 1, reset: now + 60_000 });
+    if (buckets.size > 5000) buckets.clear();
     return true;
   }
   bucket.count += 1;
@@ -184,20 +494,13 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   const allowed = new Set(["public", ...roles]);
   const visible = entries.filter((entry) => entry.audience.some((audience) => allowed.has(audience)));
 
-  const asked = tokensOf(question);
-  const ranked = visible
-    .map((entry) => {
-      const base = scoreEntry(asked, questionText, entry);
-      // A small nudge for the screen the person is actually on, never enough to answer a wrong topic.
-      const here = screen && entry.screens.some((path) => path && screen.startsWith(path)) ? 0.08 : 0;
-      return { entry, score: Math.min(1, base + here) };
-    })
-    .sort((left, right) => right.score - left.score);
+  if (!tokensOf(question).length) {
+    const only = phrasingOnlyMatch(visible, questionText);
+    if (!only) return { kind: "refused", reason: "unknown", supportWhatsapp };
+    return { kind: "answer", entry: only, supportWhatsapp };
+  }
 
-  const best = ranked[0];
-  if (!best || best.score < CLEAR_MATCH) return { kind: "refused", reason: "unknown", supportWhatsapp };
-  const runnerUp = ranked[1];
-  if (runnerUp && best.score - runnerUp.score < TIE_MARGIN) return { kind: "refused", reason: "unknown", supportWhatsapp };
-
-  return { kind: "answer", entry: best.entry, supportWhatsapp };
+  const entry = decide(rankEntries(visible, question, screen, roles, entries));
+  if (!entry) return { kind: "refused", reason: "unknown", supportWhatsapp };
+  return { kind: "answer", entry, supportWhatsapp };
 }
