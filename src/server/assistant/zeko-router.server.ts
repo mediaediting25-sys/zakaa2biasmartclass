@@ -6,12 +6,10 @@
 // or returns anything that is not one of the slugs it was given, Zeko refuses the question the same
 // way it did before: no answer is better than a wrong one.
 //
-// Providers, in the same order the rest of the app uses (see gateway.server.ts):
-//   1. Google Gemini
-//   2. OpenRouter (free model)
-//   3. Cloudflare Workers AI
-// Each gets one attempt and no retry, inside a single short budget, so a slow provider cannot make
-// the panel wait. The whole thing is silent: no logs, no thrown errors, no user-visible trace.
+// Providers, in the same order and with the same request shapes as the app's own chain in
+// gateway.server.ts (Gemini -> OpenRouter -> Cloudflare), so the keys and the bodies are the ones
+// that already work in production. The difference is only the budget: one attempt each, all inside
+// ROUTER_BUDGET_MS, and no retries, because the panel cannot wait.
 
 const GEMINI_API = "https://generativelanguage.googleapis.com/v1beta/models";
 const CHAT_MODEL = process.env["GEMINI_MODEL"]?.trim() || "gemini-3.6-flash";
@@ -20,8 +18,10 @@ const OPENROUTER_MODEL = process.env["OPENROUTER_MODEL"]?.trim() || "google/gemm
 const CLOUDFLARE_MODEL = process.env["CLOUDFLARE_MODEL"]?.trim() || "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 /** The whole second layer, all three providers together, must finish inside this. */
-const BUDGET_MS = 2500;
-const MAX_TOKENS = 32;
+const ROUTER_BUDGET_MS = 3000;
+/** Enough for the JSON object plus the thinking Gemini 3 does before it answers. */
+const GEMINI_TOKENS = 2048;
+const OTHER_TOKENS = 64;
 
 export type RouterEntry = {
   slug: string;
@@ -30,12 +30,20 @@ export type RouterEntry = {
 };
 
 const SYSTEM = [
-  "You pick the one help entry that answers a user's question about a school platform.",
-  "You are given the question and a numbered list of entries as: slug | Arabic title | English title.",
-  "Reply with JSON only, no other text: {\"slug\":\"<one slug copied exactly from the list>\"}.",
+  "You route a user's question to one help entry of a school platform.",
+  "You are given the question and a list of entries, one per line, as: slug | Arabic title | English title.",
+  "Reply with JSON only: {\"slug\":\"<one slug copied exactly from the list>\"}.",
   "If no entry is really about the question, reply {\"slug\":\"unknown\"}.",
   "Never invent a slug. Never answer the question. Never explain.",
 ].join(" ");
+
+/** JSON Schema, the shape gateway.server.ts uses with Gemini's responseJsonSchema. */
+const SLUG_SCHEMA = {
+  type: "object",
+  properties: { slug: { type: "string" } },
+  required: ["slug"],
+  additionalProperties: false,
+} as const;
 
 function buildUser(question: string, entries: RouterEntry[]) {
   const list = entries.map((entry) => `${entry.slug} | ${entry.title_ar} | ${entry.title_en}`).join("\n");
@@ -45,19 +53,32 @@ function buildUser(question: string, entries: RouterEntry[]) {
 /** Reads the slug out of whatever the model sent back, without trusting the shape of the reply. */
 function readSlug(text: string | undefined | null): string | null {
   if (!text) return null;
-  const cleaned = text.replace(/```json/gi, "```").split("```").join(" ").trim();
+  const clean = text.replace(/^```(?:json)?\s*/i, "").replace(/```$/, "").trim();
+  const start = clean.indexOf("{");
+  const end = clean.lastIndexOf("}");
+  const candidate = start >= 0 && end > start ? clean.slice(start, end + 1) : clean;
   try {
-    const parsed = JSON.parse(cleaned) as { slug?: unknown };
+    const parsed = JSON.parse(candidate) as { slug?: unknown };
     if (typeof parsed?.slug === "string") return parsed.slug.trim();
   } catch {
-    // fall through to the loose match below: a model that wrapped the JSON in prose is still usable
+    // a model that wrapped the JSON in prose is still usable through the loose match below
   }
-  const match = cleaned.match(/"slug"\s*:\s*"([^"]{1,80})"/);
+  const match = clean.match(/"slug"\s*:\s*"([^"]{1,80})"/);
   return match ? match[1]!.trim() : null;
 }
 
 function remaining(deadline: number) {
   return Math.max(1, deadline - Date.now());
+}
+
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .map((item) => (item && typeof item === "object" && typeof (item as { text?: unknown }).text === "string" ? (item as { text: string }).text : ""))
+      .join("");
+  }
+  return "";
 }
 
 async function askGemini(question: string, entries: RouterEntry[], deadline: number): Promise<string | null> {
@@ -72,10 +93,10 @@ async function askGemini(question: string, entries: RouterEntry[], deadline: num
       systemInstruction: { parts: [{ text: SYSTEM }] },
       contents: [{ role: "user", parts: [{ text: buildUser(question, entries) }] }],
       generationConfig: {
-        temperature: 0,
-        maxOutputTokens: MAX_TOKENS,
         responseMimeType: "application/json",
-        responseSchema: { type: "OBJECT", properties: { slug: { type: "STRING" } }, required: ["slug"] },
+        responseJsonSchema: SLUG_SCHEMA,
+        maxOutputTokens: GEMINI_TOKENS,
+        temperature: 0,
       },
     }),
     signal: AbortSignal.timeout(remaining(deadline)),
@@ -89,42 +110,52 @@ async function askGemini(question: string, entries: RouterEntry[], deadline: num
 async function askOpenRouter(question: string, entries: RouterEntry[], deadline: number): Promise<string | null> {
   const key = process.env["OPENROUTER_API_KEY"]?.trim();
   if (!key) return null;
-  const res = await fetch(OPENROUTER_API, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-    body: JSON.stringify({
-      model: OPENROUTER_MODEL,
-      temperature: 0,
-      max_tokens: MAX_TOKENS,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: buildUser(question, entries) },
-      ],
-    }),
-    signal: AbortSignal.timeout(remaining(deadline)),
+  const body = (withFormat: boolean) => ({
+    model: OPENROUTER_MODEL,
+    temperature: 0,
+    max_tokens: OTHER_TOKENS,
+    messages: [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: buildUser(question, entries) },
+    ],
+    ...(withFormat ? { response_format: { type: "json_object" } } : {}),
   });
+  const call = async (withFormat: boolean) => {
+    const res = await fetch(OPENROUTER_API, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}`, "X-Title": "SmartClass" },
+      body: JSON.stringify(body(withFormat)),
+      signal: AbortSignal.timeout(remaining(deadline)),
+    });
+    return res;
+  };
+  let res = await call(true);
+  // Some free routes reject response_format; one retry without it still answers through the prompt.
+  if (res.status === 400) res = await call(false);
   if (!res.ok) return null;
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return data.choices?.[0]?.message?.content ?? null;
+  const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+  return messageText(data.choices?.[0]?.message?.content);
 }
 
 async function askCloudflare(question: string, entries: RouterEntry[], deadline: number): Promise<string | null> {
   const account = process.env["CLOUDFLARE_ACCOUNT_ID"]?.trim();
   const token = process.env["CLOUDFLARE_AI_TOKEN"]?.trim();
   if (!account || !token) return null;
-  const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${CLOUDFLARE_MODEL}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: buildUser(question, entries) },
-      ],
-      max_tokens: MAX_TOKENS,
-    }),
-    signal: AbortSignal.timeout(remaining(deadline)),
-  });
+  const res = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${CLOUDFLARE_MODEL}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        messages: [
+          { role: "system", content: SYSTEM },
+          { role: "user", content: buildUser(question, entries) },
+        ],
+        max_tokens: OTHER_TOKENS,
+      }),
+      signal: AbortSignal.timeout(remaining(deadline)),
+    },
+  );
   if (!res.ok) return null;
   const data = (await res.json()) as { result?: { response?: string } };
   return data.result?.response ?? null;
@@ -137,8 +168,8 @@ async function askCloudflare(question: string, entries: RouterEntry[], deadline:
  */
 export async function pickEntryWithModel(question: string, entries: RouterEntry[]): Promise<RouterEntry | null> {
   if (!entries.length) return null;
-  const deadline = Date.now() + BUDGET_MS;
-  // The list is only titles, never content: enough for the model to choose, nothing private.
+  const deadline = Date.now() + ROUTER_BUDGET_MS;
+  // The list is only the slug and the two titles: enough for the model to choose, nothing private.
   const menu = entries.map((entry) => ({ slug: entry.slug, title_ar: entry.title_ar, title_en: entry.title_en }));
   const bySlug = new Map(entries.map((entry) => [entry.slug, entry]));
 
@@ -155,4 +186,13 @@ export async function pickEntryWithModel(question: string, entries: RouterEntry[
     }
   }
   return null;
+}
+
+/** True when at least one provider has a key on this server, so a silent router is not a surprise. */
+export function routerConfigured(): boolean {
+  return Boolean(
+    process.env["GEMINI_API_KEY"]?.trim() ||
+      process.env["OPENROUTER_API_KEY"]?.trim() ||
+      (process.env["CLOUDFLARE_ACCOUNT_ID"]?.trim() && process.env["CLOUDFLARE_AI_TOKEN"]?.trim()),
+  );
 }
