@@ -15,9 +15,9 @@ import { useI18n } from "@/lib/i18n";
 import { TeacherPhoto } from "@/components/TeacherPhoto";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
-import { untyped } from "@/lib/center-catalog";
+import { centerMapLink, centerMatchesQuery, centerMatchesSubjects, centerNeedsCheck, centerPlaceLine, publicCentersOptions, teachersPerCenter, untyped, type CatalogCenter } from "@/lib/center-catalog";
 import { WEEK_ORDER, daysText, dayName, groupSummary, hourText, hoursText, seatState, type TeacherGroup } from "@/lib/teacher-groups";
-import { GOVERNORATES, filterTeachers, governorateLabel, groupCenters, listAreas, studentCountText, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
+import { GOVERNORATES, centerKeyOf, filterTeachers, governorateLabel, groupCenters, listAreas, studentCountText, type DirectoryCenter, type TeacherMode } from "@/lib/teacher-directory";
 import { teacherStudentCountsOptions } from "@/lib/teacher-students";
 
 type Search = { subject?: string | undefined; gov?: string | undefined; area?: string | undefined; center?: string | undefined };
@@ -67,6 +67,8 @@ function TeachersPage() {
   const [tabSel, setTabSel] = useState<"teachers" | "centers" | "requests">("teachers");
   const [showFilters, setShowFilters] = useState(false);
 
+  const [centerQ, setCenterQ] = useState("");
+  const [centerSubject, setCenterSubject] = useState<string | null>(null);
   const [nameQ, setNameQ] = useState("");
   const [placeQ, setPlaceQ] = useState("");
   const [days, setDays] = useState<number[]>([]);
@@ -108,8 +110,20 @@ function TeachersPage() {
     queryFn: async () => {
       const { data, error } = await supabase.from("teacher_centers").select("id, teacher_id, name, address, governorate, area").order("name");
       if (error) throw error;
-      return (data ?? []) as DirectoryCenter[];
+      return (data ?? []) as (DirectoryCenter & { center_id?: string | null })[];
     },
+  });
+
+  // The public directory is the source of truth for a center's name and address; a teacher's link only points at it.
+  const directory = useQuery(publicCentersOptions);
+  const directoryById = new Map<string, CatalogCenter>((directory.data ?? []).map((center) => [center.id, center]));
+  const directoryByKey = new Map<string, CatalogCenter>((directory.data ?? []).map((center) => [centerKeyOf(center), center]));
+  const centerByLinkId = new Map<string, CatalogCenter>();
+  const resolvedLinks: DirectoryCenter[] = (centers.data ?? []).map((row) => {
+    const center = (row.center_id ? directoryById.get(row.center_id) : undefined) ?? directoryByKey.get(centerKeyOf({ name: row.name, governorate: row.governorate, area: row.area ?? "" }));
+    if (!center) return row;
+    centerByLinkId.set(row.id, center);
+    return { id: row.id, teacher_id: row.teacher_id, name: center.name, address: center.address, governorate: center.governorate, area: center.area };
   });
 
   const myRequests = useQuery({
@@ -135,9 +149,24 @@ function TeachersPage() {
     },
   });
 
-  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), centers.data ?? [], mode, gov, area, centerKey).filter((l) => !slotFilter || found.has(l.teacher_id));
-  const areas = listAreas(centers.data ?? [], gov);
-  const centerGroups = groupCenters(centers.data ?? [], gov, area);
+  const shown = filterTeachers((listings.data ?? []).filter((l) => !subject || l.subjects.includes(subject)), resolvedLinks, mode, gov, area, centerKey).filter((l) => !slotFilter || found.has(l.teacher_id));
+  const areas = listAreas(resolvedLinks, gov);
+  const centerGroups = groupCenters(resolvedLinks, gov, area);
+
+  // The centers tab: one card per real center, filtered the same way the teachers tab is.
+  const centerSearch = useDeferredValue(centerQ.trim());
+  const subjectLabels = (() => {
+    if (!centerSubject) return [];
+    const picked = catalog.data.find((item) => item.subject_key === centerSubject);
+    return picked ? [picked.name_ar, picked.name_en] : [];
+  })();
+  const visibleCenters = (directory.data ?? []).filter(
+    (center) => (!gov || center.governorate === gov) && (!area || center.area === area) && centerMatchesSubjects(center, subjectLabels) && centerMatchesQuery(center, centerSearch),
+  );
+  const teacherCounts = teachersPerCenter(
+    directory.data ?? [],
+    (centers.data ?? []).map((row) => ({ center_id: row.center_id ?? null, name: row.name, governorate: row.governorate, area: row.area ?? "", teacher_id: row.teacher_id })),
+  );
   const nameOf = (id: string) => listings.data?.find((l) => l.teacher_id === id)?.display_name ?? "—";
   const statusLabel = (s: string) =>
     s === "approved" ? (ar ? "مقبول" : "Approved") : s === "rejected" ? (ar ? "مرفوض" : "Rejected") : ar ? "قيد المراجعة" : "Pending";
@@ -266,13 +295,27 @@ function TeachersPage() {
                     {l.teaches_at_center && <Badge>{ar ? "سنتر" : "Center"}</Badge>}
                   </div>
                 )}
-                {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).length > 0 && (
-                  <ul className="mt-3 space-y-1 text-xs text-muted-foreground">
-                    {(centers.data ?? []).filter((c) => c.teacher_id === l.teacher_id).map((c) => (
-                      <li key={c.id} className="break-words"><b className="text-foreground">{c.name}</b> · {c.address} · {c.area ? `${c.area} · ` : ""}{governorateLabel(c.governorate, locale)}</li>
-                    ))}
-                  </ul>
-                )}
+                {(() => {
+                  const mine = resolvedLinks.filter((c) => c.teacher_id === l.teacher_id);
+                  if (mine.length === 0) return null;
+                  return (
+                    <ul className="mt-3 space-y-2 text-xs">
+                      {mine.map((c) => {
+                        const full = centerByLinkId.get(c.id);
+                        return (
+                          <li key={c.id} className="break-words">
+                            <b className="text-foreground">{c.name}</b>
+                            {full && centerNeedsCheck(full) && (
+                              <span className="ms-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">{ar ? "قيد التوثيق" : "Needs checking"}</span>
+                            )}
+                            <span className="mt-0.5 block text-muted-foreground">{c.address || (ar ? "العنوان لم يُكتب بعد" : "No address yet")}</span>
+                            <span className="block text-muted-foreground">{centerPlaceLine(c, locale)}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  );
+                })()}
                 {(() => {
                   const gs = found.get(l.teacher_id)?.groups ?? [];
                   if (!gs.length) return search.isSuccess ? <p className="mt-3 text-xs text-muted-foreground">{ar ? "لم يحدد مواعيده بعد" : "Schedule not set yet"}</p> : null;
@@ -329,22 +372,82 @@ function TeachersPage() {
         </div>
 
         <div className={tab === "centers" ? "" : "hidden"}>
-        {centerGroups.length > 0 && (
-          <section>
-            <h2 className="font-display text-lg font-bold">{ar ? "السناتر" : "Centers"}</h2>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {centerGroups.map((g) => (
-                <button key={g.key} type="button" aria-pressed={centerKey === g.key} onClick={() => { if (centerKey === g.key) { setCenterKey(null); } else { setCenterKey(g.key); setTabSel("teachers"); } }}
-                  className={`min-w-0 rounded-xl border p-3 text-start text-sm ${centerKey === g.key ? "border-primary bg-primary/10" : "border-border"}`}>
-                  <p className="break-words font-semibold">{g.name}</p>
-                  <p className="break-words text-xs text-muted-foreground">{g.address} · {g.area ? `${g.area} · ` : ""}{governorateLabel(g.governorate, locale)}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{ar ? `${g.teacherIds.length} معلم` : `${g.teacherIds.length} teacher(s)`}</p>
-                </button>
-              ))}
+        <section>
+          <h2 className="font-display text-lg font-bold">{ar ? "دليل السناتر" : "Centers directory"}</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            {ar
+              ? "كل سنتر وعنوانه، وعدد المعلمين اللي بيدرّسوا فيه. اضغط على السنتر تشوف معلمينه، أو افتح العنوان على الخريطة."
+              : "Every center with its address and how many teachers work there. Open a center to see its teachers, or open the address in maps."}
+          </p>
+
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <div className="w-full sm:w-64">
+              <Input className="h-9" maxLength={60} aria-label={ar ? "بحث في السناتر" : "Search centers"} placeholder={ar ? "ابحث باسم السنتر أو المنطقة أو العنوان" : "Search by name, area or address"} value={centerQ} onChange={(event) => setCenterQ(event.target.value)} />
             </div>
-          </section>
-        )}
-        {centerGroups.length === 0 && <p className="text-muted-foreground">{ar ? "لا توجد سناتر مسجلة حاليًا." : "No centers listed yet."}</p>}
+            <select aria-label={ar ? "المحافظة" : "Governorate"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={gov ?? ""} onChange={(event) => { setGov(event.target.value || null); setArea(null); setCenterKey(null); }}>
+              <option value="">{ar ? "كل المحافظات" : "All governorates"}</option>
+              {GOVERNORATES.map((g) => <option key={g.key} value={g.key}>{ar ? g.ar : g.en}</option>)}
+            </select>
+            <select aria-label={ar ? "المنطقة" : "Area"} className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={area ?? ""} onChange={(event) => { setArea(event.target.value || null); setCenterKey(null); }}>
+              <option value="">{ar ? "كل المناطق" : "All areas"}</option>
+              {listAreas((directory.data ?? []).map((center) => ({ id: center.id, teacher_id: "", name: center.name, address: center.address, governorate: center.governorate, area: center.area })), gov).map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant={!centerSubject ? "default" : "outline"} onClick={() => setCenterSubject(null)}>{ar ? "كل المواد" : "All subjects"}</Button>
+            {catalog.data.map((item) => (
+              <Button key={item.subject_key} size="sm" variant={centerSubject === item.subject_key ? "default" : "outline"} onClick={() => setCenterSubject(centerSubject === item.subject_key ? null : item.subject_key)}>
+                {ar ? item.name_ar : item.name_en}
+              </Button>
+            ))}
+          </div>
+
+          {directory.isPending ? (
+            <p className="mt-6 text-muted-foreground">{ar ? "جارٍ التحميل…" : "Loading…"}</p>
+          ) : directory.isError ? (
+            <p role="alert" className="mt-6 text-destructive">{ar ? "تعذر تحميل السناتر" : "Could not load the centers"}</p>
+          ) : visibleCenters.length === 0 ? (
+            <p className="mt-6 text-muted-foreground">{ar ? "لا توجد سناتر مطابقة لهذا الاختيار." : "No centers match this selection."}</p>
+          ) : (
+            <>
+              <p className="mt-4 text-sm text-muted-foreground">{ar ? `${visibleCenters.length} سنتر` : `${visibleCenters.length} center(s)`}</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {visibleCenters.map((center) => {
+                  const key = centerKeyOf(center);
+                  const teachers = teacherCounts.get(center.id) ?? [];
+                  const selected = centerKey === key;
+                  return (
+                    <article key={center.id} className={`flex min-w-0 flex-col rounded-xl border p-3 text-sm ${selected ? "border-primary bg-primary/10" : "border-border"}`}>
+                      <h3 className="flex flex-wrap items-center gap-2 break-words font-semibold">
+                        {center.name}
+                        {centerNeedsCheck(center) && (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{ar ? "قيد التوثيق" : "Needs checking"}</span>
+                        )}
+                      </h3>
+                      <p className="mt-1 break-words">{center.address || (ar ? "العنوان لم يُكتب بعد" : "No address yet")}</p>
+                      <p className="mt-0.5 break-words text-xs text-muted-foreground">{centerPlaceLine(center, locale)}</p>
+                      {!!center.subjects?.length && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {center.subjects.slice(0, 4).map((name) => <Badge key={name} variant="secondary">{name}</Badge>)}
+                          {center.subjects.length > 4 && <Badge variant="outline">+{center.subjects.length - 4}</Badge>}
+                        </div>
+                      )}
+                      <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+                        <Button size="sm" variant={selected ? "default" : "outline"} aria-pressed={selected} onClick={() => { if (selected) { setCenterKey(null); } else { setCenterKey(key); setTabSel("teachers"); } }}>
+                          {teachers.length > 0 ? (ar ? `${teachers.length} معلم هنا` : `${teachers.length} teacher(s) here`) : ar ? "لا يوجد معلمون بعد" : "No teachers yet"}
+                        </Button>
+                        <a href={centerMapLink(center, locale)} target="_blank" rel="noreferrer noopener" className="text-xs font-semibold text-primary underline">
+                          {ar ? "افتح على الخريطة" : "Open in maps"}
+                        </a>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </section>
         </div>
 
         <div className={tab === "requests" ? "" : "hidden"}>
