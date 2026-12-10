@@ -26,7 +26,18 @@ export type ZekoAnswer =
   | { kind: "answer"; entry: ZekoEntryRow }
   | { kind: "refused"; reason: "unknown" | "out_of_scope" | "rate_limited" };
 
-export type ZekoResult = ZekoAnswer & { supportWhatsapp: string | null };
+export type ZekoResult = ZekoAnswer & {
+  supportWhatsapp: string | null;
+  /** The language of the question, so the panel answers in the language the person asked in. */
+  lang: "ar" | "en";
+};
+
+const ARABIC_TEXT = /[\u0600-\u06FF]/;
+
+/** Arabic letters anywhere means an Arabic question; anything else is answered in English. */
+export function languageOf(question: string): "ar" | "en" {
+  return ARABIC_TEXT.test(question) ? "ar" : "en";
+}
 
 /**
  * Below this the question is not covered well enough, and guessing is worse than handing off.
@@ -502,12 +513,13 @@ function allowedFrom(ip: string) {
 
 export async function answerZeko(question: string, screen?: string): Promise<ZekoResult> {
   const supportWhatsapp = await supportNumber();
+  const lang = languageOf(question);
   const ip = (getRequest()?.headers?.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
-  if (!allowedFrom(ip)) return { kind: "refused", reason: "rate_limited", supportWhatsapp };
+  if (!allowedFrom(ip)) return { kind: "refused", reason: "rate_limited", supportWhatsapp, lang };
 
   const questionText = normalize(question);
-  if (!questionText) return { kind: "refused", reason: "unknown", supportWhatsapp };
-  if (isOutOfScope(questionText)) return { kind: "refused", reason: "out_of_scope", supportWhatsapp };
+  if (!questionText) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+  if (isOutOfScope(questionText)) return { kind: "refused", reason: "out_of_scope", supportWhatsapp, lang };
 
   const [roles, entries] = await Promise.all([callerRoles(), loadEntries()]);
   const allowed = new Set(["public", ...roles]);
@@ -515,11 +527,11 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
 
   if (!tokensOf(question).length) {
     const only = phrasingOnlyMatch(visible, questionText);
-    if (!only) return { kind: "refused", reason: "unknown", supportWhatsapp };
-    return { kind: "answer", entry: only, supportWhatsapp };
+    if (!only) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+    return { kind: "answer", entry: only, supportWhatsapp, lang };
   }
 
   const entry = decide(rankEntries(visible, question, screen, roles, entries));
-  if (!entry) return { kind: "refused", reason: "unknown", supportWhatsapp };
-  return { kind: "answer", entry, supportWhatsapp };
+  if (!entry) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+  return { kind: "answer", entry, supportWhatsapp, lang };
 }
