@@ -4,10 +4,10 @@ import zekoFace from "@/assets/WhatsApp Image 2026-12-09 at 6.02.12 PM.jpeg";
 import { useI18n } from "@/lib/i18n";
 
 /**
- * The floating Zeko button. Zeko wears the customer-service headset version of the mascot.
- * Motion is CSS only (transform and opacity), the float stops while the panel is open, and the
- * ring and mic pulse stop after the first open so the button stops nagging. Nothing here touches
- * the network or the database; the panel is mounted separately in Stage 2.
+ * The floating Zeko button. It shows the picture saved in the admin screen, the same one the chat
+ * header and the replies use, and falls back to the bundled headset mascot while no picture is
+ * saved. Motion is CSS only (transform and opacity), the float stops while the panel is open, and
+ * the ring and mic pulse stop after the first open so the button stops nagging.
  */
 const SEEN_KEY = "zeko.seen";
 
@@ -26,7 +26,7 @@ const MOTION = `
 }
 `;
 
-export function ZekoButton({ open = false, onClick }: { open?: boolean; onClick?: () => void }) {
+export function ZekoButton({ open = false, avatar = "", onClick }: { open?: boolean; avatar?: string; onClick?: () => void }) {
   const { locale } = useI18n();
   // Starts as "seen" so the first paint never differs from the server's, then the effect decides.
   const [seen, setSeen] = useState(true);
@@ -74,17 +74,19 @@ export function ZekoButton({ open = false, onClick }: { open?: boolean; onClick?
               sits outside the button's box and would be cut off by overflow-hidden on the button. */}
           <span aria-hidden="true" className="absolute inset-0 overflow-hidden rounded-full">
             <img
-              src={zekoFace}
+              src={avatar || zekoFace}
               alt=""
               width={256}
               height={256}
               decoding="async"
               draggable={false}
-              className="size-full select-none object-contain"
+              /* The saved picture is already cropped square, so it fills the circle; the bundled
+                 mascot is drawn with a white margin and has to stay contained. */
+              className={`size-full select-none ${avatar ? "object-cover" : "object-contain"}`}
             />
           </span>
-          {/* Sits on the microphone tip baked into the image; percentages keep it aligned at any size. */}
-          <span aria-hidden="true" className="zeko-mic absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#22d3ee] opacity-75" style={{ left: "34.8%", top: "64.5%" }} />
+          {/* Sits on the microphone tip baked into the bundled mascot, so it only belongs to that one. */}
+          {!avatar && <span aria-hidden="true" className="zeko-mic absolute size-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#22d3ee] opacity-75" style={{ left: "34.8%", top: "64.5%" }} />}
         </button>
       </div>
     </>
