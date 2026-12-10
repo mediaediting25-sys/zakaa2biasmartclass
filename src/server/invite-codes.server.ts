@@ -10,7 +10,7 @@ import { normalizeCode, normalizePhone, phoneToEmail } from "@/lib/invite-codes"
  * code never leaves a half-made account behind.
  */
 
-type QueryError = { message: string; code?: string | number; status?: number } | null;
+type QueryError = { message: string } | null;
 type Row = Record<string, unknown>;
 
 type SelectOne<T> = { maybeSingle: () => Promise<{ data: T | null; error: QueryError }> };
@@ -19,6 +19,7 @@ type Table = {
   update: (values: Row) => { eq: (column: string, value: string) => Promise<{ error: QueryError }> };
   upsert: (values: Row) => Promise<{ error: QueryError }>;
   insert: (values: Row) => Promise<{ error: QueryError }>;
+  delete: () => { eq: (column: string, value: string) => Promise<{ error: QueryError }> };
 };
 
 const admin = supabaseAdmin as unknown as {
@@ -80,27 +81,33 @@ export async function createAccountWithCode(input: RegisterInput): Promise<Regis
     user_metadata: { full_name: input.fullName, phone },
   });
   if (created.error || !created.data?.user) {
-    const failure = created.error as { message?: string; code?: string | number } | null;
-    const message = failure?.message ?? "";
-    const errorCode = String(failure?.code ?? "");
-    // The project refuses any password that appears in a breach list (GoTrue weak_password),
-    // and any password shorter than the project minimum. Both need their own message: telling
-    // the person "try again" leaves them typing the same password forever.
-    if (/weak_password|known to be weak|easy to guess|pwned|should be at least \d+ characters/i.test(`${errorCode} ${message}`)) {
-      throw new Error("weak_password");
-    }
+    const message = created.error?.message ?? "";
     if (/already|exists|registered|duplicate/i.test(message)) throw new Error("phone_taken");
-    // Never let a real auth failure disappear behind the generic message again.
-    console.error("[signup] auth.admin.createUser failed", { code: errorCode, message });
     throw new Error("create_failed");
   }
 
   const userId = created.data.user.id;
   const redeemed = await admin.rpc("redeem_invite_code", { _code: normalizeCode(input.code), _new_user: userId });
   if (redeemed.error) {
-    await admin.auth.admin.deleteUser(userId);
+    const reason = redeemed.error.message;
+    // The code was not applied. Remove the half-made account; if that fails, take its roles away so it cannot pass
+    // for a working account: with no role the app sends the person to /onboarding to enter the code again.
+    const removed = await admin.auth.admin.deleteUser(userId);
+    if (removed.error) {
+      const stripped = await admin.from("user_roles").delete().eq("user_id", userId);
+      const cleared = await admin.from("role_choices").delete().eq("user_id", userId);
+      console.error("[signup] the code was not applied and the account could not be removed", {
+        userId,
+        reason,
+        deleteError: removed.error.message,
+        stripError: stripped.error?.message ?? null,
+        clearError: cleared.error?.message ?? null,
+      });
+      await recordRegisterAttempt(phone, false);
+      throw new Error(`code_not_applied: ${reason}`);
+    }
     await recordRegisterAttempt(phone, false);
-    throw new Error(redeemed.error.message);
+    throw new Error(reason);
   }
 
   await recordRegisterAttempt(phone, true);
