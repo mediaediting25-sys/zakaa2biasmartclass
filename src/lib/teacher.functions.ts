@@ -343,14 +343,17 @@ export const publishCourse = createServerFn({ method: "POST" })
       const { error } = await sb.from(table as any).update({ status: "published" }).in("id", ids);
       if (error) throw new Error(error.message);
     };
+    // رفض صريح بدل النشر بصفر صفوف: نشر المقرر من غير مجموعات كان بيعدّي في صمت.
+    const groupIds = data.groupIds ?? [];
+    if (!groupIds.length) throw new Error("اختار مجموعة واحدة على الأقل قبل نشر المقرر");
+    // المجموعات الأول، وبعدين الحالات: لو الفشل هنا، مفيش سؤال ولا نشاط بيتغيّر.
+    for (const id of actIds) await publishToGroups(sb, data.courseId, "activity", String(id), groupIds);
     await upd("questions", good.map((q: any) => q.id));
     await upd("activities", [...actIds] as string[]);
     await upd("lessons", [...lessonIds] as string[]);
     await upd("units", [...unitIds] as string[]);
     const { error } = await sb.from("courses").update({ status: "published" }).eq("id", data.courseId);
     if (error) throw new Error(error.message);
-    // The chosen groups see the whole published course: one call per activity also records its lesson and unit.
-    if (data.groupIds?.length) for (const id of actIds) await publishToGroups(sb, data.courseId, "activity", String(id), data.groupIds);
     return { published: good.length, rejected };
   });
 
@@ -405,6 +408,8 @@ export const publishAssessment = createServerFn({ method: "POST" })
     const { data: questions, error: qError } = await sb.from("questions").select("*").eq("activity_id", data.activityId).neq("status", "rejected");
     if (qError) throw qError;
     if (!questions || !batchReadyForPublication(questions, q => questionIssues(q).length > 0)) throw new Error("اعتمد جميع الأسئلة المكتملة والموثقة قبل نشر الدفعة");
+    // المجموعات الأول: لو النشر للمجموعات فشل، مفيش حالة بتتغيّر والنشاط بيفضل زي ما هو.
+    await publishToGroups(sb, activity.course_id, "activity", data.activityId, data.groupIds ?? []);
     const { error: qe } = await sb.from("questions").update({ status: "published" }).eq("activity_id", data.activityId).in("status", ["approved", "published"]);
     if (qe) throw qe;
     if (activity.lesson_id) {
@@ -417,7 +422,6 @@ export const publishAssessment = createServerFn({ method: "POST" })
     if (ae) throw ae;
     const { error: ce } = await sb.from("courses").update({ status: "published" }).eq("id", activity.course_id);
     if (ce) throw ce;
-    await publishToGroups(sb, activity.course_id, "activity", data.activityId, data.groupIds ?? []);
     return { published: questions.length };
   });
 
