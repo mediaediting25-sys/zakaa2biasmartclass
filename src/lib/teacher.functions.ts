@@ -34,6 +34,41 @@ function plainError(raw: string): string {
   return raw;
 }
 
+/**
+ * نص الخطأ من أي حاجة ممكن تترمى: Error، أو كائن فيه message/error/reason (زي أخطاء Supabase
+ * اللي مش Error)، أو نص، أو أي حاجة تانية. قبل كده كان فيه مسار بيستخدم String() على كائن،
+ * فالمعلم كان بيشوف «[object Object]» بدل السبب.
+ */
+export function errorText(e: unknown, depth = 0): string {
+  if (e == null) return "";
+  if (typeof e === "string") return e;
+  if (typeof e === "number" || typeof e === "boolean") return String(e);
+  if (e instanceof Error) return e.message || e.name || "Error";
+  if (typeof e === "object" && depth < 4) {
+    const o = e as Record<string, unknown>;
+    for (const key of ["message", "error", "reason", "details", "hint", "cause"]) {
+      const inner = errorText(o[key], depth + 1);
+      if (inner && inner !== "[object Object]") return inner;
+    }
+    try {
+      const json = JSON.stringify(e);
+      if (json && json !== "{}" && json !== "null") return json;
+    } catch {
+      /* كائن دائري: بنكمل للاحتياطي تحت */
+    }
+    return "خطأ غير معروف بدون رسالة";
+  }
+  return String(e);
+}
+
+/** «مرة واحدة» / «مرتين» / «3 مرات» / «11 مرة» بدل «1 مرات». */
+export function attemptsLabel(n: number): string {
+  if (n === 1) return "مرة واحدة";
+  if (n === 2) return "مرتين";
+  if (n >= 3 && n <= 10) return `${n} مرات`;
+  return `${n} مرة`;
+}
+
 /** Index a PDF and extract a grounded curriculum draft (never auto-published). */
 export const processDocument = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
@@ -91,7 +126,7 @@ export const processDocument = createServerFn({ method: "POST" })
       if (job) await supabaseAdmin.from("ai_jobs").update({ status: "succeeded", result, finished_at: new Date().toISOString() }).eq("id", job.id);
       return result;
     } catch (e) {
-      const raw = e instanceof Error ? e.message : String(e);
+      const raw = errorText(e);
       // Every row this run reserved for this document goes back, not only the id this request happens to hold.
       const { data: refundedRows, error: refundError } = await (supabaseAdmin as any).rpc("refund_ai_usage_ref", {
         _teacher: context.userId,
@@ -112,8 +147,9 @@ export const processDocument = createServerFn({ method: "POST" })
         if (job) await supabaseAdmin.from("ai_jobs").update({ ...jobPatch, error: parseAiLimit(raw).text }).eq("id", job.id);
         throw new Error(raw);
       }
+      // نص المعلم: من غير أي إنجليزي ومن غير صيغة جمع غلط.
       const msg = plan.final
-        ? `${plainError(raw)} (جرّبنا ${plan.attempts} مرات تلقائيا — Automatic retries are used up.)`
+        ? `${plainError(raw)} (اتجرب تلقائيًا ${attemptsLabel(plan.attempts)} ومفيش محاولات فاضلة.)`
         : plainError(raw);
       await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
       // The raw cause goes on the job row for later diagnosis; the teacher still reads msg.
@@ -390,7 +426,8 @@ export const generateAssessmentBatch = createServerFn({ method: "POST" })
     } catch (e) {
       // Questions already saved are kept and paid for; only a batch that produced nothing is refunded.
       if (created === 0) await refundAi(supabaseAdmin, eventId);
-      throw e;
+      // كائن خطأ مش Error بيتحوّل لنص مقروء، عشان مايوصلش للواجهة «[object Object]».
+      throw new Error(errorText(e));
     }
     if (created === 0) await refundAi(supabaseAdmin, eventId);
     return { created, warnings };
@@ -464,7 +501,7 @@ export const setQuestionImage = createServerFn({ method: "POST" })
           scene = typeof out.scene === "string" ? out.scene.trim().slice(0, 600) : "";
           style = typeof out.style === "string" ? out.style.trim().slice(0, 300) : "";
         } catch (e) {
-          console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
+          console.warn("Image scene prompt unavailable, using the question text", { reason: errorText(e) });
         }
         // No scene means the scene model could not be reached. A generic classroom picture would be wrong for
         // this question, so no image is better than a misleading one.
@@ -475,7 +512,7 @@ export const setQuestionImage = createServerFn({ method: "POST" })
         );
       } catch (e) {
         // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
-        console.warn("Question image unavailable", { questionId: data.questionId, reason: e instanceof Error ? e.message : "" });
+        console.warn("Question image unavailable", { questionId: data.questionId, reason: errorText(e) });
         imageUnavailable = true;
       }
       if (image) {
