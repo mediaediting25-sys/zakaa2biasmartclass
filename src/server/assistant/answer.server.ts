@@ -60,9 +60,10 @@ const TITLE_FLOOR = 0.75;
 const UNKNOWN_WEIGHT = 0.6;
 /**
  * Below this much recognised weight the question is not about anything the base covers. One word
- * every entry uses («المنصة») is not a topic.
+ * every entry uses («المنصة») is not a topic. Kept low on purpose: a question that is just one real
+ * word («فين المعلمين», «مواد المقرر») is a question people really type.
  */
-const MIN_KNOWN_WEIGHT = 0.7;
+const MIN_KNOWN_WEIGHT = 0.5;
 /**
  * When at least this much of the question is words the knowledge base has never seen, the question
  * is about something else («سعر الدولار», «ازاي أطبع شهادة») and the nearest entry would be a wrong
@@ -165,6 +166,24 @@ const SYNONYMS: Record<string, string> = {
   "دخل": "دخول", "سجلت": "تسجيل",
   "راجع": "مراجعه", "مراجعة": "مراجعه", "revision": "مراجعه",
   "دخلت": "دخول", "رفعت": "رفع", "جربت": "تجرب", "عملت": "اعمل", "ضفت": "اضف", "شفت": "شوف",
+  // the same person, however the family says it
+  "ابويا": "ولي", "ابويه": "ولي", "والدي": "ولي", "امي": "ولي", "والدتي": "ولي",
+  "الاهل": "ولي", "الاب": "ولي", "الام": "ولي", "parent": "ولي", "guardian": "ولي",
+  "استاذ": "معلم", "استاذه": "معلم", "معلمه": "معلم", "tutor": "معلم", "teacher": "معلم",
+  "student": "طالب", "التلميذ": "طالب",
+  "ماده": "مقرر", "مواد": "مقرر", "مادتي": "مقرر", "subject": "مقرر", "course": "مقرر",
+  // the verbs people ask with
+  "اضيف": "اضف", "أضيف": "اضف", "ازود": "اضف", "أزود": "اضف", "add": "اضف",
+  "اعدل": "تعديل", "أعدل": "تعديل", "اغير": "تعديل", "أغير": "تعديل", "edit": "تعديل",
+  "remove": "حذف",
+  "اصحح": "تصحيح", "أصحح": "تصحيح", "صحح": "تصحيح", "صحّح": "تصحيح", "تصحيح": "تصحيح",
+  "اطبع": "طباعه", "أطبع": "طباعه", "طباعة": "طباعه", "print": "طباعه",
+  "أشترك": "اشتراك", "subscribe": "اشتراك",
+  "أدفع": "دفع",
+  // the platform's own words
+  "خريطه": "خريطه", "خريطة": "خريطه", "map": "خريطه",
+  "مدقق": "مدقق", "المدقق": "مدقق", "verifier": "مدقق", "validator": "مدقق",
+  "رصيدي": "رصيد", "balance": "رصيد",
 };
 
 /** Arabic-Indic and Persian digits, so «٣» and «3» are the same character to the matcher. */
