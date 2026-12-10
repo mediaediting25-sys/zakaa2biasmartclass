@@ -15,7 +15,8 @@ import { TeacherGroupsManager } from "./TeacherGroupsManager";
 import { subjectLabel } from "@/lib/subjects";
 import { publicSubjectsOptions } from "@/lib/subject-catalog";
 import { GOVERNORATES, governorateLabel } from "@/lib/teacher-directory";
-import { centerAreas, centerMapLink, centerMatchesQuery, centerNeedsCheck, centerPlaceLine, centersOfTeacher, publicCentersOptions, untyped } from "@/lib/center-catalog";
+import { CenterMapDialog, type MapCenter } from "@/components/CenterMapDialog";
+import { centerAreas, centerMatchesQuery, centerNeedsCheck, centerPlaceLine, centersOfTeacher, publicCentersOptions, untyped } from "@/lib/center-catalog";
 import { teacherAddCenter, teacherLinkCenter, teacherUnlinkCenter } from "@/lib/centers.functions";
 
 const MAX_CENTERS = 10;
@@ -167,6 +168,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
   const [pickArea, setPickArea] = useState("");
   const [pickQuery, setPickQuery] = useState("");
   const [pick, setPick] = useState<Record<string, string>>({});
+  const [mapCenter, setMapCenter] = useState<MapCenter | null>(null);
 
   useEffect(() => {
     if (!listing.data) return;
@@ -393,7 +395,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
                         <p className="mt-0.5 break-words text-xs text-muted-foreground">
                           {centerPlaceLine(center, locale)}
                           {" · "}
-                          <a href={centerMapLink(center, locale)} target="_blank" rel="noreferrer noopener" className="text-primary underline">{ar ? "افتح على الخريطة" : "Open in maps"}</a>
+                          <button type="button" onClick={() => setMapCenter(center)} className="text-primary underline">{ar ? "افتح على الخريطة" : "Open in maps"}</button>
                         </p>
                       </div>
                       <Button
@@ -500,6 +502,8 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
         )}
       </section>
       </div>
+
+      <CenterMapDialog center={mapCenter} onClose={() => setMapCenter(null)} />
 
       <div className={show("groups")}>
         {listing.data ? <TeacherGroupsManager userId={userId} centers={(centers.data ?? []).map((c) => ({ id: c.id, name: c.name }))} /> : <p className="surface rounded-2xl p-5 text-sm text-muted-foreground">{ar ? "احفظ ملفك أولًا من تبويب «ملفي» ثم أضف مجموعاتك." : "Save your profile first from the “My profile” tab, then add your groups."}</p>}
