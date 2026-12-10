@@ -21,6 +21,7 @@ import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authentic
 import { Route as AuthenticatedParentRouteImport } from './routes/_authenticated/parent'
 import { Route as AuthenticatedStudentRouteImport } from './routes/_authenticated/student'
 import { Route as AuthenticatedTeacherRouteImport } from './routes/_authenticated/teacher'
+import { Route as ApiRunDueAnalysesRouteImport } from './routes/api/run-due-analyses'
 import { Route as AuthenticatedCourseCourseIdRouteImport } from './routes/_authenticated/course.$courseId'
 import { Route as AuthenticatedPlayActivityIdRouteImport } from './routes/_authenticated/play.$activityId'
 
@@ -83,6 +84,11 @@ const AuthenticatedTeacherRoute = AuthenticatedTeacherRouteImport.update({
   path: '/teacher',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const ApiRunDueAnalysesRoute = ApiRunDueAnalysesRouteImport.update({
+  id: '/api/run-due-analyses',
+  path: '/api/run-due-analyses',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedCourseCourseIdRoute =
   AuthenticatedCourseCourseIdRouteImport.update({
     id: '/course/$courseId',
@@ -108,6 +114,7 @@ export interface FileRoutesByFullPath {
   '/parent': typeof AuthenticatedParentRoute
   '/student': typeof AuthenticatedStudentRoute
   '/teacher': typeof AuthenticatedTeacherRoute
+  '/api/run-due-analyses': typeof ApiRunDueAnalysesRoute
   '/course/$courseId': typeof AuthenticatedCourseCourseIdRoute
   '/play/$activityId': typeof AuthenticatedPlayActivityIdRoute
 }
@@ -123,6 +130,7 @@ export interface FileRoutesByTo {
   '/parent': typeof AuthenticatedParentRoute
   '/student': typeof AuthenticatedStudentRoute
   '/teacher': typeof AuthenticatedTeacherRoute
+  '/api/run-due-analyses': typeof ApiRunDueAnalysesRoute
   '/course/$courseId': typeof AuthenticatedCourseCourseIdRoute
   '/play/$activityId': typeof AuthenticatedPlayActivityIdRoute
 }
@@ -140,6 +148,7 @@ export interface FileRoutesById {
   '/_authenticated/parent': typeof AuthenticatedParentRoute
   '/_authenticated/student': typeof AuthenticatedStudentRoute
   '/_authenticated/teacher': typeof AuthenticatedTeacherRoute
+  '/api/run-due-analyses': typeof ApiRunDueAnalysesRoute
   '/_authenticated/course/$courseId': typeof AuthenticatedCourseCourseIdRoute
   '/_authenticated/play/$activityId': typeof AuthenticatedPlayActivityIdRoute
 }
@@ -157,6 +166,7 @@ export interface FileRouteTypes {
     | '/parent'
     | '/student'
     | '/teacher'
+    | '/api/run-due-analyses'
     | '/course/$courseId'
     | '/play/$activityId'
   fileRoutesByTo: FileRoutesByTo
@@ -172,6 +182,7 @@ export interface FileRouteTypes {
     | '/parent'
     | '/student'
     | '/teacher'
+    | '/api/run-due-analyses'
     | '/course/$courseId'
     | '/play/$activityId'
   id:
@@ -188,6 +199,7 @@ export interface FileRouteTypes {
     | '/_authenticated/parent'
     | '/_authenticated/student'
     | '/_authenticated/teacher'
+    | '/api/run-due-analyses'
     | '/_authenticated/course/$courseId'
     | '/_authenticated/play/$activityId'
   fileRoutesById: FileRoutesById
@@ -200,6 +212,7 @@ export interface RootRouteChildren {
   NewsRoute: typeof NewsRoute
   PricingRoute: typeof PricingRoute
   TeachersRoute: typeof TeachersRoute
+  ApiRunDueAnalysesRoute: typeof ApiRunDueAnalysesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -288,6 +301,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedTeacherRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/api/run-due-analyses': {
+      id: '/api/run-due-analyses'
+      path: '/api/run-due-analyses'
+      fullPath: '/api/run-due-analyses'
+      preLoaderRoute: typeof ApiRunDueAnalysesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/course/$courseId': {
       id: '/_authenticated/course/$courseId'
       path: '/course/$courseId'
@@ -336,6 +356,7 @@ const rootRouteChildren: RootRouteChildren = {
   NewsRoute: NewsRoute,
   PricingRoute: PricingRoute,
   TeachersRoute: TeachersRoute,
+  ApiRunDueAnalysesRoute: ApiRunDueAnalysesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

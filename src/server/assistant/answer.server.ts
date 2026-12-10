@@ -153,7 +153,7 @@ const SYNONYMS: Record<string, string> = {
   "اعتماد": "اعتماد", "اعتمد": "اعتماد", "موافقه": "اعتماد", "اقبل": "اعتماد", "approve": "approve",
   "حذف": "حذف", "امسح": "حذف", "الغاء": "حذف", "delete": "delete",
   "رفع": "رفع", "ارفع": "رفع", "تحميل": "رفع", "حمل": "رفع", "upload": "upload",
-  "توليد": "توليد", "اولد": "توليد", "اولدلي": "توليد", "اعمل": "اعمل", "generate": "generate",
+  "توليد": "توليد", "اولد": "توليد", "اولدلي": "توليد", "generate": "generate",
   "حضور": "حضور", "غياب": "حضور", "حاضر": "حضور", "غايب": "حضور", "غاب": "حضور", "احضر": "حضور", "attendance": "attendance",
   "تقرير": "تقرير", "تقارير": "تقرير", "احصائيات": "تقرير", "report": "report", "reports": "report",
   "درجه": "درجه", "درجات": "درجه", "درجتي": "درجه", "درجته": "درجه", "score": "score", "grade": "score", "mark": "score",
@@ -188,9 +188,9 @@ const SYNONYMS: Record<string, string> = {
   // the verb the person happens to use do not change the answer.
   "اعمل": "عمل", "انشي": "عمل", "انشئ": "عمل", "انشا": "عمل", "انشاء": "عمل", "انشئي": "عمل",
   "عمل": "عمل", "يعمل": "عمل", "اعملي": "عمل", "انشيء": "عمل",
-  "اسجل": "تسجيل", "اسجلت": "تسجيل", "سجلني": "تسجيل", "تسجيل": "تسجيل",
+  "اسجلت": "تسجيل", "سجلني": "تسجيل",
   "افتح": "فتح", "فتح": "فتح", "ابدا": "ابدا", "ابدأ": "ابدا", "ابدي": "ابدا",
-  "ابوايا": "ولي", "ابوك": "ولي", "ابويا": "ولي",
+  "ابوايا": "ولي", "ابوك": "ولي",
   "راجع": "مراجعه", "مراجعة": "مراجعه", "revision": "مراجعه",
   "دخلت": "دخول", "رفعت": "رفع", "جربت": "تجرب", "عملت": "اعمل", "ضفت": "اضف", "شفت": "شوف",
   // the same person, however the family says it
@@ -688,7 +688,8 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   // the list the person is allowed to see, and only the slug comes back: the answer shown is still
   // the steps stored in the database. Slow, broken or off-list means the same refusal as before.
   const routerStartedAt = Date.now();
-  const picked = await pickEntryWithModel(questionText, visible);
+  const routed = await pickEntryWithModel(questionText, visible);
+  const picked = routed ? visible.find((entry) => entry.slug === routed.slug) ?? null : null;
   const routerMs = Date.now() - routerStartedAt;
   if (picked) {
     await noteAnswer("model");

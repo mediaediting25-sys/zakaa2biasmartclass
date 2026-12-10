@@ -6,6 +6,7 @@ import { questionIssues } from "./lesson-tools";
 import { assessmentOptions, batchReadyForPublication, buildActivityTitle, distributeQuestionCount, canDeleteQuestion, canDeleteActivity, isRepeatedQuestion } from "./assessment";
 import { requireTeacherAccess } from "./teacher-access";
 import { fileUnits, quizUnits, parseAiLimit } from "./ai-limit";
+import { attemptsLabel, errorText } from "./teacher-document-errors.server";
 
 async function assertTeacher(supabase: any, courseId: string) {
   const { data, error } = await supabase.rpc("is_course_teacher", { _course_id: courseId });
@@ -32,32 +33,6 @@ function plainError(raw: string): string {
   if (m.includes("fetch failed") || m.includes("network") || m.includes("502") || m.includes("504"))
     return "الاتصال بخدمة التحليل اتقطع. اضغط «إعادة» — الملف محفوظ.";
   return raw;
-}
-
-/** نص من أي خطأ: Error، أو كائن فيه message/error/reason (زي أخطاء Supabase اللي مش Error)، أو أي حاجة تانية. */
-function errorText(e: unknown): string {
-  if (e == null) return "";
-  if (e instanceof Error) return e.message;
-  if (typeof e === "object") {
-    const o = e as Record<string, unknown>;
-    for (const key of ["message", "error", "reason"]) {
-      const v = o[key];
-      if (typeof v === "string" && v.trim()) return v;
-    }
-    try {
-      return JSON.stringify(e);
-    } catch {
-      return String(e);
-    }
-  }
-  return String(e);
-}
-
-/** «مرة واحدة» / «مرتين» / «3 مرات». */
-function attemptsLabel(n: number): string {
-  if (n === 1) return "مرة واحدة";
-  if (n === 2) return "مرتين";
-  return `${n} مرات`;
 }
 
 /** Index a PDF and extract a grounded curriculum draft (never auto-published). */
