@@ -219,39 +219,6 @@ function parseCurriculum(raw: unknown) {
   }
 }
 
-/**
- * Removes the drafts a previous analysis of this document left behind. Approved or published
- * content is never touched, and a lesson that already carries activities or questions is kept.
- */
-async function clearPreviousDrafts(admin: Admin, doc: { id: string }) {
-  const warnings: string[] = [];
-  const { data: draftLessons } = await admin.from("lessons").select("id").eq("source_document_id", doc.id).eq("status", "draft");
-  const lessonIds = (draftLessons ?? []).map((l) => l.id);
-  const inUse = new Set<string>();
-  if (lessonIds.length) {
-    const [acts, qs] = await Promise.all([
-      admin.from("activities").select("lesson_id").in("lesson_id", lessonIds),
-      admin.from("questions").select("lesson_id").in("lesson_id", lessonIds),
-    ]);
-    for (const row of [...(acts.data ?? []), ...(qs.data ?? [])] as { lesson_id: string | null }[]) {
-      if (row.lesson_id) inUse.add(row.lesson_id);
-    }
-  }
-  const free = lessonIds.filter((id) => !inUse.has(id));
-  if (free.length) {
-    const obj = await admin.from("objectives").delete().in("lesson_id", free);
-    if (obj.error) warnings.push("مسودة أهداف قديمة لم تُحذف — Old draft objectives kept.");
-    const les = await admin.from("lessons").delete().in("id", free);
-    if (les.error) warnings.push("مسودة دروس قديمة لم تُحذف — Old draft lessons kept.");
-  }
-  const { data: draftUnits } = await admin.from("units").select("id").eq("source_document_id", doc.id).eq("status", "draft");
-  for (const unit of draftUnits ?? []) {
-    const { error } = await admin.from("units").delete().eq("id", unit.id);
-    if (error) warnings.push("وحدة مسودة قديمة لم تُحذف — Old draft unit kept.");
-  }
-  return warnings;
-}
-
 type CurriculumUnit = ReturnType<typeof CurriculumZ.parse>["units"][number];
 
 /** Pages per analysis call: a small part keeps the model's JSON inside its output limit. */
@@ -280,30 +247,129 @@ function splitForAnalysis(pages: { page: number; text: string }[], warnings: str
   return chunks;
 }
 
-const unitKey = (title: string) => cleanArabic(title).replace(/\s+/g, " ").trim();
+/** كلمات وظيفية مالهاش قيمة في المقارنة بين عنوانين. */
+const AR_STOPWORDS = new Set([
+  "في", "من", "علي", "على", "الي", "الى", "عن", "مع", "ثم", "او", "و", "هو", "هي",
+  "هذا", "هذه", "ذلك", "تلك", "التي", "الذي", "ما", "لا", "كل", "بعد", "قبل", "بين",
+  "عند", "حتي", "حتى", "ايضا", "أيضا", "unit", "chapter", "the", "and", "part", "of",
+]);
 
-/** The same unit can come back in two parts: its lessons are merged by title instead of duplicated. */
-function mergeUnits(target: CurriculumUnit[], seen: Map<string, CurriculumUnit>, incoming: CurriculumUnit[]) {
-  for (const unit of incoming) {
-    const key = unitKey(unit.title);
-    const existing = seen.get(key);
-    if (!existing) {
-      const copy: CurriculumUnit = { ...unit, lessons: [...unit.lessons] };
-      seen.set(key, copy);
-      target.push(copy);
-      continue;
-    }
-    existing.description = existing.description ?? unit.description;
-    existing.source_page = existing.source_page ?? unit.source_page;
-    existing.confidence = Math.max(existing.confidence, unit.confidence);
-    const titles = new Set(existing.lessons.map((l) => unitKey(l.title)));
-    for (const lesson of unit.lessons) {
-      const key2 = unitKey(lesson.title);
-      if (titles.has(key2)) continue;
-      titles.add(key2);
-      existing.lessons.push(lesson);
+/**
+ * مفتاح المقارنة للعناوين. المشكلة الأصلية: الدمج كان بيقارن النص العربي حرفيًا، فأي فرق
+ * في الهمزة أو التاء المربوطة أو «ال» كان بيعمل وحدة تانية. هنا بنطبّع الأول:
+ * نشيل التشكيل والتطويل، نوحّد أ/إ/آ => ا، ى => ي، ة => ه، نشيل «ال» من أول الكلمة،
+ * ونشيل الكلمات الوظيفية.
+ */
+export function normalizeArabicKey(value: string) {
+  const base = cleanArabic(value)
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const tokens = base
+    .split(" ")
+    .map((word) => (word.length > 3 && word.startsWith("ال") ? word.slice(2) : word))
+    .filter((word) => word && !AR_STOPWORDS.has(word));
+  return tokens.join(" ");
+}
+
+/** نسبة الكلمات المشتركة بين عنوانين مطبّعين: 1 = نفس الكلمات، 0 = مفيش كلمة مشتركة. */
+function tokenOverlap(a: string, b: string) {
+  const left = new Set(a.split(" ").filter(Boolean));
+  const right = new Set(b.split(" ").filter(Boolean));
+  if (!left.size || !right.size) return 0;
+  let hits = 0;
+  for (const word of left) if (right.has(word)) hits++;
+  return hits / Math.min(left.size, right.size);
+}
+
+/** كل الصفحات اللي الوحدة اتبنت منها: صفحة الوحدة نفسها + صفحات دروسها. */
+function unitPages(unit: CurriculumUnit) {
+  const pages = new Set<number>();
+  if (typeof unit.source_page === "number" && unit.source_page > 0) pages.add(unit.source_page);
+  for (const lesson of unit.lessons) {
+    if (typeof lesson.source_page === "number" && lesson.source_page > 0) pages.add(lesson.source_page);
+  }
+  return pages;
+}
+
+type UnitEntry = { unit: CurriculumUnit; key: string; pages: Set<number> };
+
+function createUnitIndex() {
+  return { entries: [] as UnitEntry[] };
+}
+
+/** نسبة تداخل الصفحات: كام صفحة من الأصغر مشتركة. */
+function pageOverlapRatio(a: Set<number>, b: Set<number>) {
+  if (!a.size || !b.size) return 0;
+  let hits = 0;
+  for (const page of a) if (b.has(page)) hits++;
+  return hits / Math.min(a.size, b.size);
+}
+
+/**
+ * الدمج على تلات طبقات:
+ * 1) العنوان بعد التطبيع العربي — نفس الوحدة بنفس الاسم ولو الهمزة أو «ال» اختلفوا.
+ * 2) الصفحات — نفس الوحدة راجعة في جزء تاني من الملف، أو عنوانها اتترجم فالكلمات مشتركة صفر.
+ * 3) تشابه الكلمات 50% أو أكتر — عنوان طويل اتقص، أو اتزود/اتغير فيه كلمة واحدة
+ *    (زي «أساسيات الحاسوب» و«أساسيات الكمبيوتر»: كلمة مشتركة من كلمتين).
+ */
+function findUnitMatch(index: ReturnType<typeof createUnitIndex>, key: string, pages: Set<number>) {
+  for (const entry of index.entries) {
+    if (entry.key === key) return entry;
+  }
+  let best: UnitEntry | null = null;
+  let bestScore = 0;
+  for (const entry of index.entries) {
+    const words = tokenOverlap(key, entry.key);
+    const pageScore = pageOverlapRatio(pages, entry.pages);
+    const score = words >= 0.5 ? words : pageScore >= 0.5 ? 0.5 + words * 0.4 : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      best = entry;
     }
   }
+  return bestScore > 0 ? best : null;
+}
+
+function mergeUnits(index: ReturnType<typeof createUnitIndex>, incoming: CurriculumUnit[]) {
+  for (const unit of incoming) {
+    const key = normalizeArabicKey(unit.title);
+    const pages = unitPages(unit);
+    const match = findUnitMatch(index, key, pages);
+    if (!match) {
+      const copy: CurriculumUnit = { ...unit, lessons: [...unit.lessons] };
+      index.entries.push({ unit: copy, key, pages });
+      continue;
+    }
+    const target = match.unit;
+    target.description = target.description ?? unit.description;
+    target.source_page = target.source_page ?? unit.source_page;
+    target.confidence = Math.max(target.confidence, unit.confidence);
+    for (const page of pages) match.pages.add(page);
+    const titles = new Set(target.lessons.map((lesson) => normalizeArabicKey(lesson.title)));
+    for (const lesson of unit.lessons) {
+      const lessonKey = normalizeArabicKey(lesson.title);
+      if (titles.has(lessonKey)) continue;
+      titles.add(lessonKey);
+      target.lessons.push(lesson);
+    }
+  }
+}
+
+/** كاش التحليل: البصمة على نص الصفحات + اللغة، والمفتاح دايمًا مع الـcourse_id. */
+const CachedZ = z.object({ units: CurriculumZ.shape.units });
+
+/** بصمة نص الصفحات: نفس الملف بنفس اللغة = نفس البصمة، فمايتحلّلش مرتين. */
+async function contentHash(pages: { page: number; text: string }[], language?: "ar" | "en"): Promise<string> {
+  const joined = `${language ?? "auto"}\u0000${pages.map((p) => `${p.page}\u0000${p.text}`).join("\u0001")}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(joined));
+  return Array.from(new Uint8Array(digest)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export async function extractCurriculum(
@@ -314,96 +380,129 @@ export async function extractCurriculum(
 ) {
   const pageMap = new Map(pages.map((p) => [p.page, p.text]));
   const warnings: string[] = [];
-  const chunks = splitForAnalysis(pages, warnings);
-  if (chunks.length > 1) {
-    warnings.push(`الملف اتقسم ${chunks.length} أجزاء للتحليل والنتايج اتدمجت — File analysed in ${chunks.length} parts and merged.`);
-  }
-  const system = `You are a meticulous curriculum analyst for K-12 teachers in MENA. Extract the faithful structure of the textbook: units -> lessons -> learning objectives (with a short skill tag). Follow the book's own headings and order.${GROUNDING_RULES}${language ? `\nOUTPUT LANGUAGE OVERRIDE: Write titles, descriptions, summaries and objectives in ${language === "ar" ? "Arabic" : "English"}, regardless of source language. Preserve verbatim source_quote in the original source language. Translate faithfully without adding facts.` : ""}`;
-  const units: CurriculumUnit[] = [];
-  const seen = new Map<string, CurriculumUnit>();
-  for (const [index, chunk] of chunks.entries()) {
-    const source = chunk.map((p) => `[p.${p.page}]\n${p.text.replace(/\s+/g, " ").trim()}`).join("\n\n");
-    const raw = await getProvider().generateJson<unknown>({
-      schemaName: "curriculum",
-      schema: curriculumSchema as unknown as Record<string, unknown>,
-      effort: "medium",
-      // A part is told which part it is, so it extracts what these pages hold instead of inventing the rest.
-      system: chunks.length > 1 ? `${system}\nPART ${index + 1} OF ${chunks.length}: extract only what these pages contain.` : system,
-      user: `SOURCE:\n${source}`,
-    });
-    const parsed = parseCurriculum(raw);
-    warnings.push(...parsed.warnings);
-    mergeUnits(units, seen, parsed.units);
-  }
-  // Re-analysing the same file must replace the drafts it produced last time, not add a second copy.
-  warnings.push(...(await clearPreviousDrafts(admin, doc)));
+  const hash = await contentHash(pages, language);
+  const index = createUnitIndex();
 
-  let uPos = 0;
-  let lPos = 0;
-  let dropped = 0;
-  for (const u of units) {
-    const { data: unit, error } = await admin
-      .from("units")
-      .insert({
-        course_id: doc.course_id,
-        title: cleanArabic(u.title),
-        description: u.description === null ? null : cleanArabic(u.description),
-        position: uPos++,
-        confidence: u.confidence,
-        source_document_id: doc.id,
-        source_page: u.source_page,
-        status: "draft",
-      })
-      .select("id")
-      .single();
-    if (error) throw error;
-    for (const l of u.lessons) {
-      const quote = cleanArabic(l.source_quote ?? "");
-      const loc = locateQuote(quote, pageMap, l.source_page);
-      const conf = Math.min(l.confidence, loc.score >= 0.85 ? 1 : loc.score * 0.6);
-      if (loc.score < 0.5) warnings.push(`درس «${l.title}»: لم يُعثر على الاقتباس في الكتاب — يحتاج مراجعة.`);
-      const { data: lesson, error: le } = await admin
-        .from("lessons")
-        .insert({
-          course_id: doc.course_id,
-          unit_id: unit.id,
-          title: cleanArabic(l.title),
-          summary: cleanArabic(l.summary ?? ""),
-          position: lPos++,
-          confidence: Number(conf.toFixed(2)),
-          source_document_id: doc.id,
-          source_page: loc.page || l.source_page,
-          source_quote: quote,
-          status: "draft",
-        })
-        .select("id")
-        .single();
-      if (le) throw le;
-      const objs = l.objectives
-        .map((o) => ({ o, loc: locateQuote(o.source_quote, pageMap, o.source_page) }))
-        .filter(({ loc: x }) => {
-          if (x.score < 0.4) dropped++;
-          return x.score >= 0.4;
-        });
-      if (objs.length) {
-        await admin.from("objectives").insert(
-          objs.map(({ o, loc: x }) => ({
-            course_id: doc.course_id,
-            lesson_id: lesson.id,
-            description: cleanArabic(o.description),
-            skill: o.skill === null ? null : cleanArabic(o.skill),
-            source_document_id: doc.id,
-            source_page: x.page || o.source_page,
-            source_quote: cleanArabic(o.source_quote ?? ""),
-            confidence: Number(x.score.toFixed(2)),
-            status: "draft" as const,
-          })),
-        );
-      }
+  // نفس الملف في نفس المقرر: بنرجّع التحليل المحفوظ بدل نداء موديل جديد. مفيش قراءة من مقرر تاني.
+  const { data: cached, error: cacheError } = await admin
+    .from("curriculum_cache")
+    .select("structure")
+    .eq("course_id", doc.course_id)
+    .eq("content_hash", hash)
+    .maybeSingle();
+  if (cacheError) warnings.push("تعذّر قراءة كاش التحليل — Analysis cache unavailable.");
+  const stored = cached ? CachedZ.safeParse(cached.structure) : null;
+  if (stored?.success) {
+    warnings.push("التحليل موجود من قبل لنفس الملف — استُخدم بدون نداء جديد للموديل.");
+    mergeUnits(index, stored.data.units);
+  }
+
+  if (!index.entries.length) {
+    const chunks = splitForAnalysis(pages, warnings);
+    if (chunks.length > 1) {
+      warnings.push(`الملف اتقسم ${chunks.length} أجزاء للتحليل والنتايج اتدمجت — File analysed in ${chunks.length} parts and merged.`);
+    }
+    const system = `You are a meticulous curriculum analyst for K-12 teachers in MENA. Extract the faithful structure of the textbook: units -> lessons -> learning objectives (with a short skill tag). Follow the book's own headings and order.${GROUNDING_RULES}${language ? `\nOUTPUT LANGUAGE OVERRIDE: Write titles, descriptions, summaries and objectives in ${language === "ar" ? "Arabic" : "English"}, regardless of source language. Preserve verbatim source_quote in the original source language. Translate faithfully without adding facts.` : ""}`;
+    for (const [index_, chunk] of chunks.entries()) {
+      const source = chunk.map((p) => `[p.${p.page}]\n${p.text.replace(/\s+/g, " ").trim()}`).join("\n\n");
+      // طبقة أولى من الدمج: الموديل بيعرف الوحدات اللي الأجزاء اللي فاتت سجّلتها،
+      // فمايعملش وحدة جديدة لنفس المحتوى بعنوان تاني.
+      const known = index.entries.length
+        ? `\nUNITS ALREADY EXTRACTED FROM EARLIER PAGES OF THIS BOOK — if the pages below continue one of them, reuse its exact title and do not start a new unit for it:\n${index.entries
+            .map((entry) => `- ${entry.unit.title}${entry.unit.source_page ? ` (starts p.${entry.unit.source_page})` : ""}`)
+            .join("\n")}`
+        : "";
+      const raw = await getProvider().generateJson<unknown>({
+        schemaName: "curriculum",
+        schema: curriculumSchema as unknown as Record<string, unknown>,
+        effort: "medium",
+        // A part is told which part it is, so it extracts what these pages hold instead of inventing the rest.
+        system: `${chunks.length > 1 ? `${system}\nPART ${index_ + 1} OF ${chunks.length}: extract only what these pages contain.` : system}${known}`,
+        user: `SOURCE:\n${source}`,
+      });
+      const parsed = parseCurriculum(raw);
+      warnings.push(...parsed.warnings);
+      mergeUnits(index, parsed.units);
+    }
+    const fresh = index.entries.map((entry) => entry.unit);
+    if (fresh.length) {
+      // بنحفظ اللي طلع من الموديل عشان المرة الجاية تبقى من غير أي نداء.
+      const { error: saveError } = await admin
+        .from("curriculum_cache")
+        .upsert({ course_id: doc.course_id, content_hash: hash, structure: { units: fresh } }, { onConflict: "course_id,content_hash" });
+      if (saveError) warnings.push("تعذّر حفظ كاش التحليل — Analysis cache not saved.");
     }
   }
+
+  // تجهيز البنية النهائية: كل درس وهدفه بيتظبط على نص الكتاب (locateQuote) قبل الكتابة.
+  let dropped = 0;
+  const structure = {
+    units: index.entries.map(({ unit }) => ({
+      title: cleanArabic(unit.title),
+      description: unit.description === null ? null : cleanArabic(unit.description),
+      confidence: unit.confidence,
+      source_page: unit.source_page ?? null,
+      lessons: unit.lessons.map((lesson) => {
+        const quote = cleanArabic(lesson.source_quote ?? "");
+        const loc = locateQuote(quote, pageMap, lesson.source_page);
+        const confidence = Math.min(lesson.confidence, loc.score >= 0.85 ? 1 : loc.score * 0.6);
+        if (loc.score < 0.5) warnings.push(`درس «${lesson.title}»: لم يُعثر على الاقتباس في الكتاب — يحتاج مراجعة.`);
+        const objectives = lesson.objectives
+          .map((objective) => ({ objective, loc: locateQuote(objective.source_quote, pageMap, objective.source_page) }))
+          .filter(({ loc: found }) => {
+            if (found.score < 0.4) dropped++;
+            return found.score >= 0.4;
+          })
+          .map(({ objective, loc: found }) => ({
+            description: cleanArabic(objective.description),
+            skill: objective.skill === null ? null : cleanArabic(objective.skill),
+            source_page: found.page || objective.source_page,
+            source_quote: cleanArabic(objective.source_quote ?? ""),
+            confidence: Number(found.score.toFixed(2)),
+          }));
+        return {
+          title: cleanArabic(lesson.title),
+          summary: cleanArabic(lesson.summary ?? ""),
+          confidence: Number(confidence.toFixed(2)),
+          source_page: loc.page || lesson.source_page,
+          source_quote: quote,
+          objectives,
+        };
+      }),
+    })),
+  };
+
+  // الكتابة كلها في معاملة واحدة جوه قاعدة البيانات (replace_document_draft): حذف مسودات
+  // المستند القديمة + الإدخال + الأعداد، فمافيش لحظة المستند فيها صفر ولا مسودة ناقصة،
+  // ولو اتشغّل مرتين على نفس المستند مابيتكررش.
+  const rpc = admin as unknown as {
+    rpc: (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>;
+  };
+  const { data: written, error: writeError } = await rpc.rpc("replace_document_draft", {
+    _document_id: doc.id,
+    _structure: structure,
+  });
+  if (writeError) throw writeError as Error;
+
+  const counts = (written ?? {}) as {
+    units?: number;
+    lessons?: number;
+    objectives?: number;
+    totalUnits?: number;
+    totalLessons?: number;
+    keptUnits?: number;
+    keptLessons?: number;
+  };
+  if (counts.keptLessons) {
+    warnings.push(`${counts.keptLessons} درس عليه أنشطة أو أسئلة من قبل اتحفظ ولم يُحذف — kept because it already has content.`);
+  }
   if (dropped) warnings.push(`تم استبعاد ${dropped} هدف/أهداف لعدم وجود دليل نصي في الكتاب.`);
-  return { units: units.length, lessons: lPos, warnings };
+
+  return {
+    units: counts.totalUnits ?? structure.units.length,
+    lessons: counts.totalLessons ?? structure.units.reduce((sum, unit) => sum + unit.lessons.length, 0),
+    warnings,
+  };
 }
 
 /* ---------- Grounded question generation + verifier ---------- */
