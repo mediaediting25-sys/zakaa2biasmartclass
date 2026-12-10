@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, Eye, EyeOff, History, Pencil, Plus, Save, Trash2 } from "lucide-react";
+import { Bot, Eye, EyeOff, History, ImageUp, Pencil, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { untyped } from "@/lib/center-catalog";
@@ -26,6 +26,22 @@ function lines(value: FormDataEntryValue | null) {
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean);
+}
+
+/**
+ * The picture is saved with the settings, not in a bucket, so it is cropped square and shrunk to
+ * 256 pixels here: one small string that every visitor already has the right to read.
+ */
+async function shrinkImage(file: File, size = 256): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("canvas");
+  context.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  return canvas.toDataURL("image/webp", 0.9);
 }
 
 function newSlug() {
@@ -58,12 +74,15 @@ export function AssistantManager({ userId }: { userId: string }) {
 
   const settings = useQuery({
     queryKey: ["zeko-settings", userId],
-    queryFn: async (): Promise<string> => {
-      const { data, error } = await untyped.from("platform_settings").select("support_whatsapp").eq("id", "public").maybeSingle();
+    queryFn: async (): Promise<{ number: string; avatar: string }> => {
+      const { data, error } = await untyped.from("platform_settings").select("support_whatsapp, assistant_avatar_url").eq("id", "public").maybeSingle();
       if (error) throw error;
-      return String(data?.support_whatsapp ?? "");
+      return { number: String(data?.support_whatsapp ?? ""), avatar: String(data?.assistant_avatar_url ?? "") };
     },
   });
+
+  // The picture being saved right now, shown straight away; null means «what the database has».
+  const [avatar, setAvatar] = useState<string | null>(null);
 
   const audit = useQuery({
     queryKey: ["zeko-audit", userId],
@@ -98,6 +117,38 @@ export function AssistantManager({ userId }: { userId: string }) {
     },
     onError: (error: Error) => toast.error(error.message),
   });
+
+  const saveAvatar = useMutation({
+    mutationFn: async (url: string) => {
+      const { error } = await untyped.from("platform_settings").upsert({ id: "public", assistant_avatar_url: url });
+      if (error) throw error;
+    },
+    onSuccess: async (_result, url) => {
+      await qc.invalidateQueries({ queryKey: ["zeko-settings"] });
+      setAvatar(null);
+      toast.success(url ? t.avatarSaved : t.avatarRemoved);
+    },
+    onError: (error: Error) => {
+      setAvatar(null);
+      toast.error(error.message || t.saveFailed);
+    },
+  });
+
+  async function pickAvatar(file: File) {
+    if (!file.type.startsWith("image/") || file.size > 5 * 1024 * 1024) {
+      toast.error(t.avatarInvalid);
+      return;
+    }
+    try {
+      const dataUrl = await shrinkImage(file);
+      setAvatar(dataUrl);
+      saveAvatar.mutate(dataUrl);
+    } catch {
+      toast.error(t.avatarInvalid);
+    }
+  }
+
+  const currentAvatar = avatar ?? settings.data?.avatar ?? "";
 
   const save = useMutation({
     mutationFn: async (form: HTMLFormElement) => {
@@ -159,13 +210,41 @@ export function AssistantManager({ userId }: { userId: string }) {
       </div>
     </div>
 
-    <form key={settings.data ?? "number"} className="surface max-w-2xl space-y-2 p-5" onSubmit={(e) => { e.preventDefault(); saveNumber.mutate(e.currentTarget); }}>
+    <form key={settings.data?.number ?? "number"} className="surface max-w-2xl space-y-2 p-5" onSubmit={(e) => { e.preventDefault(); saveNumber.mutate(e.currentTarget); }}>
       <label className="block font-semibold" htmlFor="zeko-number">{t.numberLabel}</label>
       <div className="flex flex-wrap items-center gap-2">
-        <Input id="zeko-number" name="number" dir="ltr" inputMode="tel" required defaultValue={settings.data} className="min-w-0 flex-1 basis-full sm:basis-auto" />
+        <Input id="zeko-number" name="number" dir="ltr" inputMode="tel" required defaultValue={settings.data?.number} className="min-w-0 flex-1 basis-full sm:basis-auto" />
         <Button type="submit" disabled={saveNumber.isPending} className="w-full sm:w-auto"><Save className="size-4" />{t.saveNumber}</Button>
       </div>
       <p className="text-sm text-muted-foreground">{t.numberHint}</p>
+    </form>
+
+    <form key={`avatar-${currentAvatar}`} className="surface max-w-2xl space-y-3 p-5" onSubmit={(event) => event.preventDefault()}>
+      <div>
+        <p className="font-semibold">{t.avatarLabel}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t.avatarHint}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-4">
+        <span className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-full bg-primary/15 text-xl font-bold text-primary">
+          {currentAvatar ? <img src={currentAvatar} alt="" className="size-full object-cover" /> : "ز"}
+        </span>
+        <label className={`inline-flex cursor-pointer items-center gap-2 rounded-md border border-border px-3 py-2 text-sm font-semibold ${saveAvatar.isPending ? "opacity-60" : ""}`}>
+          <ImageUp className="size-4" />{t.avatarSave}
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            disabled={saveAvatar.isPending}
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) void pickAvatar(file);
+            }}
+          />
+        </label>
+        {currentAvatar && <Button type="button" variant="outline" className="text-destructive" disabled={saveAvatar.isPending} onClick={() => saveAvatar.mutate("")}>{t.avatarRemove}</Button>}
+      </div>
+      {!currentAvatar && <p className="text-sm text-muted-foreground">{t.avatarMissing}</p>}
     </form>
 
     <div className="space-y-4">
