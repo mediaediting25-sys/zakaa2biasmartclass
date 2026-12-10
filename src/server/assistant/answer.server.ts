@@ -565,11 +565,29 @@ function allowedFrom(ip: string) {
   return bucket.count <= PER_IP_PER_MINUTE;
 }
 
+/**
+ * One counter per answer, so we can see from the database which layer answered in production, and
+ * whether the model layer is running at all. It counts answers, never questions: no text, no user,
+ * no id, one row per day (public.zeko_answer_stats). A counter must never be able to break an
+ * answer, so it is fire-and-forget and it swallows its own errors.
+ */
+function noteAnswer(kind: "matcher" | "model" | "refused" | "rate_limited") {
+  try {
+    const stats = supabaseAdmin as unknown as { rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown> };
+    void stats.rpc?.("zeko_bump", { p_kind: kind })?.catch(() => undefined);
+  } catch {
+    // never in the way of an answer
+  }
+}
+
 export async function answerZeko(question: string, screen?: string): Promise<ZekoResult> {
   const supportWhatsapp = await supportNumber();
   const lang = languageOf(question);
   const ip = (getRequest()?.headers?.get("x-forwarded-for") ?? "").split(",")[0]?.trim() || "unknown";
-  if (!allowedFrom(ip)) return { kind: "refused", reason: "rate_limited", supportWhatsapp, lang };
+  if (!allowedFrom(ip)) {
+    noteAnswer("rate_limited");
+    return { kind: "refused", reason: "rate_limited", supportWhatsapp, lang };
+  }
 
   const questionText = normalize(question);
   if (!questionText) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
@@ -588,17 +606,28 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
 
   if (!tokensOf(question).length) {
     const only = phrasingOnlyMatch(visible, questionText);
-    if (!only) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+    if (!only) {
+      noteAnswer("refused");
+      return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
+    }
+    noteAnswer("matcher");
     return { kind: "answer", entry: only, supportWhatsapp, lang };
   }
 
   const entry = decide(rankEntries(visible, question, screen, roles, entries));
-  if (entry) return { kind: "answer", entry, supportWhatsapp, lang };
+  if (entry) {
+    noteAnswer("matcher");
+    return { kind: "answer", entry, supportWhatsapp, lang };
+  }
 
   // Layer 2: the matcher is not sure. A small model reads the question and picks one entry from
   // the list the person is allowed to see, and only the slug comes back: the answer shown is still
   // the steps stored in the database. Slow, broken or off-list means the same refusal as before.
   const picked = await pickEntryWithModel(questionText, visible);
-  if (picked) return { kind: "answer", entry: picked, supportWhatsapp, lang };
+  if (picked) {
+    noteAnswer("model");
+    return { kind: "answer", entry: picked, supportWhatsapp, lang };
+  }
+  noteAnswer("refused");
   return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
 }
