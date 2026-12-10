@@ -58,6 +58,8 @@ const FALLBACK_TIMEOUT_MS = 75_000; // OpenRouter and Cloudflare get less than G
 export const MAX_INLINE_BASE64 = 8_000_000; // about 6 MB of binary, across ALL attachments
 const MAX_JSON_BYTES = 12_000_000;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const CHAIN_RETRY_WAIT_MS = 15_000; // before the chain's second pass over the providers
+const CHAIN_RETRY_JITTER_MS = 5_000;
 
 function retryDelay(res: Response | undefined, attempt: number): number {
   const raw = res?.headers.get("Retry-After");
@@ -359,27 +361,30 @@ export const openRouterProvider: AiProvider = {
       { role: "user", content: user },
     ];
     const headers = { Authorization: `Bearer ${key}`, "X-Title": "SmartClass" };
-    let text: string;
-    try {
-      text = await chatCompletion({
-        url: OPENROUTER_API,
-        headers,
-        provider: "OpenRouter",
-        timeoutMs: FALLBACK_TIMEOUT_MS,
-        body: { model, messages, max_tokens: 8192, response_format: { type: "json_object" } },
-      });
-    } catch (error) {
-      // Some free routes reject response_format. One retry without it still returns JSON through the prompt.
-      if (!(error instanceof AiError) || error.status !== 400) throw error;
-      text = await chatCompletion({
-        url: OPENROUTER_API,
-        headers,
-        provider: "OpenRouter",
-        timeoutMs: FALLBACK_TIMEOUT_MS,
-        body: { model, messages, max_tokens: 8192 },
-      });
-    }
-    return parseJson<T>(text, "OpenRouter");
+    // One retry with a short backoff: a route that answers 429/503 once often answers the next call.
+    return withOneRetry("OpenRouter", async () => {
+      let text: string;
+      try {
+        text = await chatCompletion({
+          url: OPENROUTER_API,
+          headers,
+          provider: "OpenRouter",
+          timeoutMs: FALLBACK_TIMEOUT_MS,
+          body: { model, messages, max_tokens: 8192, response_format: { type: "json_object" } },
+        });
+      } catch (error) {
+        // Some free routes reject response_format. One retry without it still returns JSON through the prompt.
+        if (!(error instanceof AiError) || error.status !== 400) throw error;
+        text = await chatCompletion({
+          url: OPENROUTER_API,
+          headers,
+          provider: "OpenRouter",
+          timeoutMs: FALLBACK_TIMEOUT_MS,
+          body: { model, messages, max_tokens: 8192 },
+        });
+      }
+      return parseJson<T>(text, "OpenRouter");
+    });
   },
 };
 
@@ -412,23 +417,26 @@ export const cloudflareProvider: AiProvider = {
     };
     // Workers AI's json_object mode returns malformed fragments for long Arabic answers on this model, so the
     // request is always sent in text mode and the JSON is read out of the reply instead.
-    let { res, raw } = await call(false);
-    if (!res.ok) {
-      const status = res.status === 429 ? 429 : res.status;
-      throw new AiError(
-        status === 429 ? "حصة Cloudflare AI اليومية انتهت" : `Cloudflare AI رفض الطلب (${res.status})`,
-        status,
-      );
-    }
-    let parsed: { result?: { response?: unknown }; success?: boolean };
-    try { parsed = JSON.parse(raw) as typeof parsed; } catch { throw new AiError("وصل رد غير صالح من Cloudflare AI", 502); }
-    const response = parsed.result?.response;
-    // With response_format json_object, Workers AI returns the parsed object rather than a string. Reading only
-    // the string form made a perfectly good answer look like an empty response.
-    if (response && typeof response === "object") return normalizeArrays<T>(response, schema);
-    const text = typeof response === "string" ? response.trim() : "";
-    if (!text) throw new AiError("لم يُرجع Cloudflare AI محتوى", 502);
-    return normalizeArrays<T>(parseJson<T>(text, "Cloudflare AI"), schema);
+    // One retry with a short backoff for a temporary failure; a malformed reply is retried the same way.
+    return withOneRetry("Cloudflare AI", async () => {
+      const { res, raw } = await call(false);
+      if (!res.ok) {
+        const status = res.status === 429 ? 429 : res.status;
+        throw new AiError(
+          status === 429 ? "حصة Cloudflare AI اليومية انتهت" : `Cloudflare AI رفض الطلب (${res.status})`,
+          status,
+        );
+      }
+      let parsed: { result?: { response?: unknown }; success?: boolean };
+      try { parsed = JSON.parse(raw) as typeof parsed; } catch { throw new AiError("وصل رد غير صالح من Cloudflare AI", 502); }
+      const response = parsed.result?.response;
+      // With response_format json_object, Workers AI returns the parsed object rather than a string. Reading only
+      // the string form made a perfectly good answer look like an empty response.
+      if (response && typeof response === "object") return normalizeArrays<T>(response, schema);
+      const text = typeof response === "string" ? response.trim() : "";
+      if (!text) throw new AiError("لم يُرجع Cloudflare AI محتوى", 502);
+      return normalizeArrays<T>(parseJson<T>(text, "Cloudflare AI"), schema);
+    });
   },
 };
 
@@ -438,28 +446,76 @@ function providerUnavailable(error: unknown): boolean {
   return [401, 402, 403, 404, 408, 429, 500, 502, 503, 504].includes(error.status);
 }
 
+/** A provider that answered 429/503 is skipped for a few minutes instead of costing the chain its latency. */
+const PROVIDER_COOLDOWN_MS = 5 * 60_000;
+const coolingUntil = new Map<string, number>();
+function coolingDown(provider: string): boolean {
+  const until = coolingUntil.get(provider);
+  if (!until) return false;
+  if (until > Date.now()) return true;
+  coolingUntil.delete(provider);
+  return false;
+}
+function markCoolingDown(provider: string): void {
+  coolingUntil.set(provider, Date.now() + PROVIDER_COOLDOWN_MS);
+}
+
+/** One retry after a short backoff for a provider that answered a temporary failure. */
+async function withOneRetry<T>(provider: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    const status = error instanceof AiError ? error.status : 0;
+    if (!RETRYABLE.has(status)) throw error;
+    const delay = 2000 + Math.floor(Math.random() * 500);
+    console.warn("AI provider retrying once", { provider, status, delay });
+    await sleep(delay);
+    return run();
+  }
+}
+
 const chainProvider: AiProvider = {
   name: "chain",
   model: CHAT_MODEL,
   async generateJson<T>(input: Parameters<AiProvider["generateJson"]>[0]): Promise<T> {
     // PDF/OCR needs Gemini's inline document input, and image work needs Gemini's image model.
     if (input.files?.length) return geminiProvider.generateJson<T>(input);
+    const providers = [geminiProvider, openRouterProvider, cloudflareProvider];
+    const deadline = Date.now() + REQUEST_BUDGET_MS;
     let firstError: unknown;
     const failures: string[] = [];
-    for (const provider of [geminiProvider, openRouterProvider, cloudflareProvider]) {
-      try {
-        return await provider.generateJson<T>(input);
-      } catch (error) {
-        firstError ??= error;
-        const message = error instanceof Error ? error.message : "";
-        failures.push(`${provider.name}: ${message.slice(0, 90)}`);
-        if (!providerUnavailable(error)) throw error;
-        console.warn("AI provider unavailable, trying the next one", {
-          provider: provider.name,
-          status: error instanceof AiError ? error.status : 0,
-          message: message.slice(0, 200),
-        });
+    const note = (line: string) => { if (!failures.includes(line)) failures.push(line); };
+    // Two passes over the chain: a provider that was momentarily overloaded often answers a few seconds later.
+    for (let pass = 0; pass < 2; pass += 1) {
+      if (pass === 1) {
+        const wait = CHAIN_RETRY_WAIT_MS + Math.floor(Math.random() * CHAIN_RETRY_JITTER_MS);
+        if (Date.now() + wait + 10_000 > deadline) break;
+        console.warn("AI chain retrying after a wait", { wait, failures });
+        await sleep(wait);
       }
+      let called = false;
+      for (const provider of providers) {
+        if (coolingDown(provider.name)) continue;
+        called = true;
+        try {
+          return await provider.generateJson<T>(input);
+        } catch (error) {
+          firstError ??= error;
+          const message = error instanceof Error ? error.message : "";
+          const status = error instanceof AiError ? error.status : 0;
+          note(`${provider.name}: ${message.slice(0, 90)}`);
+          if (status === 429 || status === 503) markCoolingDown(provider.name);
+          if (!providerUnavailable(error)) throw error;
+          console.warn("AI provider unavailable, trying the next one", {
+            provider: provider.name,
+            status,
+            message: message.slice(0, 200),
+            pass: pass + 1,
+          });
+        }
+      }
+      // Every provider is cooling down, so another pass would not call anything.
+      if (!called) break;
     }
     // Name every provider that failed, so the reason is visible instead of only the first one.
     const summary = failures.length ? ` — ${failures.join(" · ")}` : "";
