@@ -19,10 +19,14 @@ const CLOUDFLARE_MODEL = process.env["CLOUDFLARE_MODEL"]?.trim() || "@cf/meta/ll
 
 /** The whole layer, every provider together. */
 const TOTAL_BUDGET_MS = 6000;
-/** Gemini gets the first slice: it is the primary and the fastest when thinking is off. */
-const GEMINI_BUDGET_MS = 4000;
-/** OpenRouter gets what is left, up to this. */
-const OPENROUTER_BUDGET_MS = 2000;
+/**
+ * Order matters here and it is not the app's generation order: picking one line out of ten is a
+ * tiny classification, and the small Cloudflare model is the fastest at it. Gemini is second
+ * because it is the slowest of the three even with thinking off, and OpenRouter is the last resort.
+ */
+const CLOUDFLARE_BUDGET_MS = 2000;
+const GEMINI_BUDGET_MS = 2500;
+const OPENROUTER_BUDGET_MS = 1500;
 /** Below this there is no point starting another provider. */
 const MIN_SLICE_MS = 500;
 /** How many entries go to the model when the question gives something to rank them by. */
@@ -272,12 +276,42 @@ async function askCloudflare(question: string, entries: RouterEntry[], deadline:
         ],
         max_tokens: 64,
       }),
-      signal: AbortSignal.timeout(slice(deadline, OPENROUTER_BUDGET_MS)),
+      signal: AbortSignal.timeout(slice(deadline, CLOUDFLARE_BUDGET_MS)),
     },
   );
   if (!res.ok) return null;
   const data = (await res.json()) as { result?: { response?: string } };
   return data.result?.response ?? null;
+}
+
+/**
+ * Records which provider actually answered, so the database can say who did the work. It writes one
+ * short token into public.zeko_answer_stats.router_provider for today's row (see 0079), awaited
+ * with a small cap like every other counter: a diagnostic must never hold the panel.
+ */
+async function noteProvider(provider: string): Promise<void> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const client = supabaseAdmin as unknown as { rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown> };
+    if (typeof client.rpc !== "function") return;
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(() => resolve(), 300);
+      Promise.resolve()
+        .then(() => client.rpc!("zeko_provider", { p_provider: provider }))
+        .then(
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+        );
+    });
+  } catch {
+    // a diagnostic is never allowed to break an answer
+  }
 }
 
 /**
@@ -291,14 +325,21 @@ export async function pickEntryWithModel(question: string, entries: RouterEntry[
   const { entries: chosen } = menuFor(question, entries);
   const deadline = Date.now() + TOTAL_BUDGET_MS;
 
-  for (const ask of [askGemini, askOpenRouter, askCloudflare]) {
+  for (const [name, ask] of [
+    ["cloudflare", askCloudflare],
+    ["gemini", askGemini],
+    ["openrouter", askOpenRouter],
+  ] as [string, typeof askGemini][]) {
     if (deadline - Date.now() < MIN_SLICE_MS) break;
     try {
       const slug = readSlug(await ask(question, chosen, deadline));
       if (!slug || slug.toLowerCase() === "unknown") continue;
       // A slug that was not in the list is not an answer: it is a failure, and it falls through.
       const picked = bySlug.get(slug);
-      if (picked) return picked;
+      if (picked) {
+        await noteProvider(name);
+        return picked;
+      }
     } catch {
       // Timeout, network, quota, junk: try the next provider, never the user.
     }
