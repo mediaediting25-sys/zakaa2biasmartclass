@@ -55,6 +55,11 @@ async function resolveRoleAndGo(userId: string, go: (path: string) => void) {
 
 function registerError(err: unknown, ar: boolean): string {
   const raw = err instanceof Error ? err.message : "";
+  if (/weak_password/i.test(raw)) {
+    return ar
+      ? "كلمة المرور دي شائعة أو ظهرت في تسريبات قبل كده، والمنصة بترفضها. اختار كلمة مرور أقوى وجرب تاني."
+      : "That password is too common or has appeared in a data breach. Choose a stronger one.";
+  }
   if (/phone_taken/i.test(raw)) return ar ? "الرقم ده متسجل قبل كده. سجّل الدخول، أو اطلب استعادة كلمة المرور." : "This phone is already registered.";
   if (/too_many_attempts/i.test(raw)) return ar ? "محاولات كتير غلط. استنى ربع ساعة وجرب تاني." : "Too many attempts. Try again in 15 minutes.";
   if (/create_failed/i.test(raw)) return ar ? "تعذّر إنشاء الحساب. جرب تاني." : "Could not create the account.";
@@ -242,6 +247,13 @@ function AuthPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
+              {mode === "signup" && (
+                <p className="text-xs text-muted-foreground">
+                  {ar
+                    ? "كلمة المرور لازم تكون قوية ومش كلمة شائعة: ٦ حروف على الأقل، ويستحسن تحط أرقام ورموز."
+                    : "Use a strong password that is not a common one: at least 6 characters, with numbers or symbols."}
+                </p>
+              )}
             </div>
 
             {mode === "signup" && (
