@@ -490,6 +490,7 @@ export type Database = {
       }
       ai_jobs: {
         Row: {
+          attempts: number
           course_id: string
           created_at: string
           created_by: string
@@ -501,12 +502,14 @@ export type Database = {
           model: string | null
           provider: string | null
           result: Json | null
+          retry_at: string | null
           started_at: string | null
           status: Database["public"]["Enums"]["job_status"]
           updated_at: string
         }
         ComputedFields: never
         Insert: {
+          attempts?: number
           course_id: string
           created_at?: string
           created_by?: string
@@ -518,11 +521,13 @@ export type Database = {
           model?: string | null
           provider?: string | null
           result?: Json | null
+          retry_at?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"]
           updated_at?: string
         }
         Update: {
+          attempts?: number
           course_id?: string
           created_at?: string
           created_by?: string
@@ -534,6 +539,7 @@ export type Database = {
           model?: string | null
           provider?: string | null
           result?: Json | null
+          retry_at?: string | null
           started_at?: string | null
           status?: Database["public"]["Enums"]["job_status"]
           updated_at?: string
@@ -551,6 +557,74 @@ export type Database = {
             columns: ["document_id"]
             isOneToOne: false
             referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ai_topup_requests: {
+        Row: {
+          amount_egp: number
+          created_at: string
+          credit_grant_id: string | null
+          currency: string
+          id: string
+          note: string
+          review_note: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          teacher_id: string
+          units: number
+        }
+        ComputedFields: never
+        Insert: {
+          amount_egp: number
+          created_at?: string
+          credit_grant_id?: string | null
+          currency?: string
+          id?: string
+          note?: string
+          review_note?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          teacher_id: string
+          units: number
+        }
+        Update: {
+          amount_egp?: number
+          created_at?: string
+          credit_grant_id?: string | null
+          currency?: string
+          id?: string
+          note?: string
+          review_note?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          teacher_id?: string
+          units?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_topup_requests_credit_grant_id_fkey"
+            columns: ["credit_grant_id"]
+            isOneToOne: false
+            referencedRelation: "ai_credit_grants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_topup_requests_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_topup_requests_teacher_id_fkey"
+            columns: ["teacher_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
         ]
@@ -654,6 +728,98 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      assistant_knowledge: {
+        Row: {
+          audience: string[]
+          created_at: string
+          enabled: boolean
+          id: string
+          links: string[]
+          questions_ar: string[]
+          questions_en: string[]
+          screens: string[]
+          slug: string
+          sort_order: number
+          steps_ar: string[]
+          steps_en: string[]
+          title_ar: string
+          title_en: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          audience?: string[]
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          links?: string[]
+          questions_ar?: string[]
+          questions_en?: string[]
+          screens?: string[]
+          slug: string
+          sort_order?: number
+          steps_ar?: string[]
+          steps_en?: string[]
+          title_ar: string
+          title_en?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          audience?: string[]
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          links?: string[]
+          questions_ar?: string[]
+          questions_en?: string[]
+          screens?: string[]
+          slug?: string
+          sort_order?: number
+          steps_ar?: string[]
+          steps_en?: string[]
+          title_ar?: string
+          title_en?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
+      assistant_knowledge_audit: {
+        Row: {
+          action: string
+          actor_id: string | null
+          after_row: Json | null
+          before_row: Json | null
+          created_at: string
+          entry_id: string | null
+          id: number
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          actor_id?: string | null
+          after_row?: Json | null
+          before_row?: Json | null
+          created_at?: string
+          entry_id?: string | null
+          id?: number
+          slug: string
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          after_row?: Json | null
+          before_row?: Json | null
+          created_at?: string
+          entry_id?: string | null
+          id?: number
+          slug?: string
+        }
+        Relationships: []
       }
       attempts: {
         Row: {
@@ -1323,6 +1489,36 @@ export type Database = {
           },
         ]
       }
+      curriculum_cache: {
+        Row: {
+          content_hash: string
+          course_id: string
+          created_at: string
+          structure: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          content_hash: string
+          course_id: string
+          created_at?: string
+          structure: NonNullable<Json>
+        }
+        Update: {
+          content_hash?: string
+          course_id?: string
+          created_at?: string
+          structure?: NonNullable<Json>
+        }
+        Relationships: [
+          {
+            foreignKeyName: "curriculum_cache_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       departed_accounts: {
         Row: {
           cleanup_done: boolean
@@ -1528,6 +1724,100 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "course_groups"
             referencedColumns: ["course_id", "id"]
+          },
+        ]
+      }
+      invite_codes: {
+        Row: {
+          admin_permissions: string[] | null
+          code: string
+          course_id: string | null
+          created_at: string
+          expires_at: string
+          group_id: string | null
+          id: string
+          issued_by: string
+          label: string | null
+          plan_days: number | null
+          plan_id: string | null
+          revoked_at: string | null
+          role: Database["public"]["Enums"]["app_role"]
+          student_id: string | null
+          used_at: string | null
+          used_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          admin_permissions?: string[] | null
+          code: string
+          course_id?: string | null
+          created_at?: string
+          expires_at?: string
+          group_id?: string | null
+          id?: string
+          issued_by: string
+          label?: string | null
+          plan_days?: number | null
+          plan_id?: string | null
+          revoked_at?: string | null
+          role: Database["public"]["Enums"]["app_role"]
+          student_id?: string | null
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Update: {
+          admin_permissions?: string[] | null
+          code?: string
+          course_id?: string | null
+          created_at?: string
+          expires_at?: string
+          group_id?: string | null
+          id?: string
+          issued_by?: string
+          label?: string | null
+          plan_days?: number | null
+          plan_id?: string | null
+          revoked_at?: string | null
+          role?: Database["public"]["Enums"]["app_role"]
+          student_id?: string | null
+          used_at?: string | null
+          used_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invite_codes_course_id_fkey"
+            columns: ["course_id"]
+            isOneToOne: false
+            referencedRelation: "courses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invite_codes_group_same_course_fk"
+            columns: ["course_id", "group_id"]
+            isOneToOne: false
+            referencedRelation: "course_groups"
+            referencedColumns: ["course_id", "id"]
+          },
+          {
+            foreignKeyName: "invite_codes_issued_by_fkey"
+            columns: ["issued_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invite_codes_student_id_fkey"
+            columns: ["student_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "invite_codes_used_by_fkey"
+            columns: ["used_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1979,6 +2269,34 @@ export type Database = {
         }
         Relationships: []
       }
+      password_reset_audit: {
+        Row: {
+          actor_id: string
+          created_at: string
+          id: string
+          phone: string | null
+          request_id: string | null
+          target_user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          created_at?: string
+          id?: string
+          phone?: string | null
+          request_id?: string | null
+          target_user_id: string
+        }
+        Update: {
+          actor_id?: string
+          created_at?: string
+          id?: string
+          phone?: string | null
+          request_id?: string | null
+          target_user_id?: string
+        }
+        Relationships: []
+      }
       plan_lesson_status: {
         Row: {
           course_id: string
@@ -2022,8 +2340,17 @@ export type Database = {
           created_by: string | null
           governorate: string
           id: string
+          import_batch: string | null
           name: string
+          phone: string | null
+          source: string
+          source_seen_on: string | null
+          source_url: string | null
+          subjects: string[]
           updated_at: string
+          verified: boolean
+          verified_at: string | null
+          verified_by: string | null
         }
         ComputedFields: never
         Insert: {
@@ -2035,8 +2362,17 @@ export type Database = {
           created_by?: string | null
           governorate: string
           id?: string
+          import_batch?: string | null
           name: string
+          phone?: string | null
+          source?: string
+          source_seen_on?: string | null
+          source_url?: string | null
+          subjects?: string[]
           updated_at?: string
+          verified?: boolean
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Update: {
           active?: boolean
@@ -2047,8 +2383,17 @@ export type Database = {
           created_by?: string | null
           governorate?: string
           id?: string
+          import_batch?: string | null
           name?: string
+          phone?: string | null
+          source?: string
+          source_seen_on?: string | null
+          source_url?: string | null
+          subjects?: string[]
           updated_at?: string
+          verified?: boolean
+          verified_at?: string | null
+          verified_by?: string | null
         }
         Relationships: []
       }
@@ -2146,32 +2491,38 @@ export type Database = {
         Row: {
           announcement_ar: string
           announcement_en: string
+          assistant_avatar_url: string
           hero_body_ar: string
           hero_body_en: string
           hero_tagline_ar: string
           hero_tagline_en: string
           id: string
+          support_whatsapp: string
           updated_at: string
         }
         ComputedFields: never
         Insert: {
           announcement_ar?: string
           announcement_en?: string
+          assistant_avatar_url?: string
           hero_body_ar?: string
           hero_body_en?: string
           hero_tagline_ar?: string
           hero_tagline_en?: string
           id: string
+          support_whatsapp?: string
           updated_at?: string
         }
         Update: {
           announcement_ar?: string
           announcement_en?: string
+          assistant_avatar_url?: string
           hero_body_ar?: string
           hero_body_en?: string
           hero_tagline_ar?: string
           hero_tagline_en?: string
           id?: string
+          support_whatsapp?: string
           updated_at?: string
         }
         Relationships: []
@@ -2214,6 +2565,8 @@ export type Database = {
           email: string | null
           full_name: string | null
           id: string
+          must_change_password: boolean
+          phone: string | null
           ui_locale: string
           updated_at: string
         }
@@ -2224,6 +2577,8 @@ export type Database = {
           email?: string | null
           full_name?: string | null
           id: string
+          must_change_password?: boolean
+          phone?: string | null
           ui_locale?: string
           updated_at?: string
         }
@@ -2233,6 +2588,8 @@ export type Database = {
           email?: string | null
           full_name?: string | null
           id?: string
+          must_change_password?: boolean
+          phone?: string | null
           ui_locale?: string
           updated_at?: string
         }
@@ -2485,6 +2842,67 @@ export type Database = {
           verification?: Json | null
         }
         Relationships: []
+      }
+      register_attempts: {
+        Row: {
+          failures: number
+          locked_until: string | null
+          phone: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          failures?: number
+          locked_until?: string | null
+          phone: string
+          updated_at?: string
+        }
+        Update: {
+          failures?: number
+          locked_until?: string | null
+          phone?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      reset_requests: {
+        Row: {
+          created_at: string
+          id: string
+          note: string | null
+          phone: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          note?: string | null
+          phone: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          note?: string | null
+          phone?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reset_requests_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       retake_grants: {
         Row: {
@@ -3013,6 +3431,46 @@ export type Database = {
         }
         Relationships: []
       }
+      zeko_answer_stats: {
+        Row: {
+          day: string
+          matcher: number
+          model: number
+          rate_limited: number
+          refused: number
+          router_junk: number
+          router_provider: string
+          router_skipped: number
+          router_slow: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          day: string
+          matcher?: number
+          model?: number
+          rate_limited?: number
+          refused?: number
+          router_junk?: number
+          router_provider?: string
+          router_skipped?: number
+          router_slow?: number
+          updated_at?: string
+        }
+        Update: {
+          day?: string
+          matcher?: number
+          model?: number
+          rate_limited?: number
+          refused?: number
+          router_junk?: number
+          router_provider?: string
+          router_skipped?: number
+          router_slow?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -3027,7 +3485,26 @@ export type Database = {
         }
         Returns: string
       }
+      admin_delete_account: { Args: { _user_id: string }; Returns: string }
       admin_groups: { Args: { _search?: string }; Returns: Json }
+      admin_invite_codes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          admin_permissions: string[]
+          code: string
+          created_at: string
+          expires_at: string
+          id: string
+          label: string
+          plan_days: number
+          plan_id: string
+          revoked_at: string
+          role: Database["public"]["Enums"]["app_role"]
+          used_at: string
+          used_by_name: string
+          used_by_phone: string
+        }[]
+      }
       admin_list_accounts: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -3035,6 +3512,7 @@ export type Database = {
           full_name: string
           is_blocked: boolean
           is_owner: boolean
+          phone: string
           roles: string[]
           user_id: string
         }[]
@@ -3051,6 +3529,20 @@ export type Database = {
       }
       admin_people: { Args: { _search?: string }; Returns: Json }
       admin_reports: { Args: Record<PropertyKey, never>; Returns: Json }
+      admin_reset_requests: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          created_at: string
+          has_account: boolean
+          id: string
+          note: string
+          person_id: string
+          person_name: string
+          phone: string
+          reviewed_at: string
+          status: string
+        }[]
+      }
       admin_set_blocked: {
         Args: { _blocked: boolean; _user_id: string }
         Returns: undefined
@@ -3124,6 +3616,21 @@ export type Database = {
         Args: { _course_id: string }
         Returns: boolean
       }
+      course_invite_codes: {
+        Args: { _course_id: string }
+        Returns: {
+          code: string
+          created_at: string
+          expires_at: string
+          group_name: string
+          id: string
+          label: string
+          revoked_at: string
+          used_at: string
+          used_by_name: string
+          used_by_phone: string
+        }[]
+      }
       course_is_published: { Args: { _course_id: string }; Returns: boolean }
       decide_account_deletion_request: {
         Args: { _approve: boolean; _id: string; _version: number }
@@ -3183,6 +3690,7 @@ export type Database = {
         Args: { _limit: number; _only: string[] }
         Returns: string[]
       }
+      file_reset_request: { Args: { _phone: string }; Returns: undefined }
       find_message_recipient: {
         Args: { _email: string }
         Returns: {
@@ -3201,6 +3709,10 @@ export type Database = {
           _teacher_id: string
           _units: number
         }
+        Returns: string
+      }
+      grant_ai_credits_by_email: {
+        Args: { _email: string; _note?: string; _units: number }
         Returns: string
       }
       grant_teacher_access: {
@@ -3234,6 +3746,8 @@ export type Database = {
         }
         Returns: boolean
       }
+      invite_code_fresh: { Args: Record<PropertyKey, never>; Returns: string }
+      invite_code_new: { Args: Record<PropertyKey, never>; Returns: string }
       is_account_blocked: { Args: Record<PropertyKey, never>; Returns: boolean }
       is_class_teacher: { Args: { _class_id: string }; Returns: boolean }
       is_course_teacher: { Args: { _course_id: string }; Returns: boolean }
@@ -3248,6 +3762,29 @@ export type Database = {
       is_org_member: { Args: { _org_id: string }; Returns: boolean }
       is_parent_of: { Args: { _student_id: string }; Returns: boolean }
       is_platform_owner: { Args: Record<PropertyKey, never>; Returns: boolean }
+      issue_admin_codes: {
+        Args: { _count: number; _note?: string; _permissions: string[] }
+        Returns: string[]
+      }
+      issue_group_codes: {
+        Args: {
+          _count: number
+          _course_id: string
+          _group_id: string
+          _label?: string
+        }
+        Returns: string[]
+      }
+      issue_parent_code: { Args: Record<PropertyKey, never>; Returns: string }
+      issue_teacher_codes: {
+        Args: {
+          _count: number
+          _days: number
+          _note?: string
+          _plan_id: string
+        }
+        Returns: string[]
+      }
       join_course: { Args: { _code: string }; Returns: string }
       list_account_deletion_requests: {
         Args: Record<PropertyKey, never>
@@ -3316,10 +3853,28 @@ export type Database = {
           status: string
         }[]
       }
+      my_admin_invites_pending: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      my_admin_pending: { Args: Record<PropertyKey, never>; Returns: Json }
       my_ai_quota: { Args: Record<PropertyKey, never>; Returns: Json }
       my_group_id: { Args: { _course_id: string }; Returns: string }
+      my_parent_codes: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          code: string
+          created_at: string
+          expires_at: string
+          id: string
+          revoked_at: string
+          used_at: string
+          used_by_name: string
+        }[]
+      }
       norm_ar: { Args: { _t: string }; Returns: string }
       normalize_center_text: { Args: { _t: string }; Returns: string }
+      normalize_title: { Args: { _text: string }; Returns: string }
       owns_teacher_center: { Args: { _id: string }; Returns: boolean }
       parent_sees_course: { Args: { _course_id: string }; Returns: boolean }
       parent_sees_group: { Args: { _group_id: string }; Returns: boolean }
@@ -3332,14 +3887,30 @@ export type Database = {
         }
         Returns: number
       }
+      redeem_invite_code: {
+        Args: { _code: string; _new_user?: string }
+        Returns: Json
+      }
       redeem_link_code: { Args: { _code: string }; Returns: string }
       refund_ai_usage: { Args: { _event: string }; Returns: undefined }
+      refund_ai_usage_ref: {
+        Args: { _ref: string; _teacher: string }
+        Returns: number
+      }
+      replace_document_draft: {
+        Args: { _document_id: string; _structure: Json }
+        Returns: Json
+      }
       request_account_deletion: {
         Args: {
           _acknowledged: boolean
           _typed_email: string
           _warning_version: number
         }
+        Returns: string
+      }
+      request_ai_topup: {
+        Args: { _note?: string; _units: number }
         Returns: string
       }
       request_teacher_renewal: { Args: { _plan_id: string }; Returns: string }
@@ -3350,6 +3921,14 @@ export type Database = {
       reserve_ai_usage: {
         Args: { _kind: string; _ref: string; _teacher: string; _units: number }
         Returns: Json
+      }
+      review_ai_topup: {
+        Args: { _approve: boolean; _request_id: string; _review_note?: string }
+        Returns: undefined
+      }
+      review_reset_request: {
+        Args: { _approve: boolean; _id: string; _note?: string }
+        Returns: undefined
       }
       review_teacher_renewal: {
         Args: {
@@ -3371,6 +3950,7 @@ export type Database = {
         }
         Returns: undefined
       }
+      revoke_invite_code: { Args: { _id: string }; Returns: undefined }
       search_teachers: {
         Args: {
           _center_id?: string
@@ -3396,6 +3976,10 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: boolean
       }
+      teacher_center_visible: {
+        Args: { _teacher_id: string }
+        Returns: boolean
+      }
       teacher_student_counts: {
         Args: { _teacher_ids: string[] }
         Returns: {
@@ -3412,6 +3996,8 @@ export type Database = {
         }
         Returns: number
       }
+      zeko_bump: { Args: { p_kind: string }; Returns: undefined }
+      zeko_provider: { Args: { p_provider: string }; Returns: undefined }
     }
     Enums: {
       app_role: "admin" | "teacher" | "student" | "parent"
