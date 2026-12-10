@@ -85,6 +85,8 @@ const statusLabel: Record<string, string> = {
   const publish = useServerFn(publishCourse);
   const [category, setCategory] = useState<"curriculum" | "previous_exams">("curriculum");
   const [language, setLanguage] = useState<"ar" | "en">("ar");
+  /** The document whose analysis this tab started, so the row button cannot start a second one. */
+  const [analysing, setAnalysing] = useState<string | null>(null);
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => getCourse(courseId) });
   // This route renders the teacher studio, so it has to know how the viewer relates to this course
@@ -323,8 +325,29 @@ const statusLabel: Record<string, string> = {
                 {d.processing_error && <span className="max-w-full break-words text-destructive">{message(d.processing_error)}</span>}
                 <Badge variant="secondary">{docStatusLabel[d.processing_status] ?? d.processing_status}</Badge>
                 {(d.processing_status === "failed" || d.processing_status === "uploaded") && (
-                  <Button size="sm" variant="outline" onClick={() => analyse(d.id).then(refresh, (e) => { emitAiLimit(e); toast.error(message(e.message)); refresh(); })}>
-                    {d.processing_status === "failed" ? tr("إعادة") : tr("تحليل الملف")}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={upload.isPending || analysing !== null}
+                    onClick={async () => {
+                      // The row stays clickable for a few seconds after a run starts, so the second click is refused
+                      // here as well as on the server.
+                      if (analysing !== null) return;
+                      setAnalysing(d.id);
+                      try {
+                        await analyse(d.id);
+                        refresh();
+                      } catch (e) {
+                        const err = e as Error;
+                        emitAiLimit(e);
+                        toast.error(message(err.message));
+                        refresh();
+                      } finally {
+                        setAnalysing(null);
+                      }
+                    }}
+                  >
+                    {analysing === d.id ? tr("جارٍ التحليل…") : d.processing_status === "failed" ? tr("إعادة") : tr("تحليل الملف")}
                   </Button>
                 )}
               </span>
