@@ -96,12 +96,16 @@ const STOP_WORDS = new Set([
   "بس", "لو", "مع", "ده", "دي", "دا", "هو", "هي", "انا", "أنا", "انت", "أنت", "احنا", "إحنا", "او", "أو", "و", "يا",
   "ترى", "بقى", "كام", "شي", "شئ", "يعني", "برضه", "كمان", "شويه", "دلوقتي", "اللي", "الل", "عشان", "علشان",
   "فين", "وين", "امتي", "امته", "امتى", "ليه", "ليش", "اصلا", "خالص", "اوي", "جدا", "كده", "كدا",
+  // The polite openers people type before the real question: «طب قول», «ممكن تقولي», «عايز أعرف».
+  // They carry no topic, and left in they would weigh the question down and hide the words that do.
+  "طب", "طيب", "قول", "قولي", "قولى", "قوليلي", "قولولى", "تقولي", "تقول", "بتقول", "بتقولي", "حضرتك",
   "بتاع", "بتاعت", "بتاعي", "بتاعك", "عندي", "عندك", "عندكو", "عندنا", "معايا", "معاك", "لسه", "مش", "قد",
   "فيه", "فيها", "فيهم", "عارف", "اعرف", "أعرف", "هنا", "اكتر", "أكتر", "كويس", "تمام", "بعد", "قبل", "برضو",
   "الاقي", "ألاقي", "لاقي", "القى", "ألقى", "عاوز", "بتعرف", "ينفع", "ينفعني",
   "the", "a", "an", "to", "do", "does", "did", "i", "my", "me", "how", "can", "could", "what", "is", "are", "was",
   "it", "its", "for", "of", "in", "on", "with", "and", "or", "you", "your", "we", "us", "please", "want", "wanted",
   "need", "needed", "there", "this", "that", "am", "be", "should", "would", "get", "got", "from", "where", "when",
+  "tell", "say", "explain", "know", "pls", "plz", "hey", "hi",
 ]);
 
 /**
@@ -110,6 +114,10 @@ const STOP_WORDS = new Set([
  * verbs around signing up, paying, publishing and so on.
  */
 const SYNONYMS: Record<string, string> = {
+  // English: the everyday word on the left, the word the entries use on the right.
+  "website": "platform", "site": "platform", "app": "platform", "application": "platform",
+  "son": "child", "daughter": "child", "kid": "child", "children": "child",
+  "try": "trial", "trying": "trial", "kind": "type", "sort": "type",
   // the product itself
   "برنامج": "منصه", "تطبيق": "منصه", "ابلكيشن": "منصه", "موقع": "منصه", "سيستم": "منصه", "منصه": "منصه",
   // accounts
@@ -140,7 +148,7 @@ const SYNONYMS: Record<string, string> = {
   "رصيد": "رصيد", "كريدت": "رصيد", "وحدات": "رصيد", "وحده": "رصيد", "credit": "credit",
   "تجربه": "تجربه", "مجاني": "مجاني", "مجانيه": "مجاني", "trial": "trial", "free": "free",
   // actions
-  "نشر": "نشر", "انشر": "نشر", "نشرت": "نشر", "اوصل": "نشر", "publish": "publish",
+  "نشر": "نشر", "انشر": "نشر", "نشرت": "نشر", "publish": "publish",
   "اعتماد": "اعتماد", "اعتمد": "اعتماد", "موافقه": "اعتماد", "اقبل": "اعتماد", "approve": "approve",
   "حذف": "حذف", "امسح": "حذف", "الغاء": "حذف", "delete": "delete",
   "رفع": "رفع", "ارفع": "رفع", "تحميل": "رفع", "حمل": "رفع", "upload": "upload",
@@ -464,25 +472,36 @@ async function loadEntries(): Promise<ZekoEntryRow[]> {
   return rows;
 }
 
-/** Roles come from the database, never from the request body. Anything unexpected means public only. */
-async function callerRoles(): Promise<string[]> {
+/**
+ * Roles come from the database, never from the request body. Anything unexpected means public only.
+ * An administrator or the platform owner is told apart here too: he holds no teacher, student or
+ * parent role, so without this he would only ever see the public entries and could not check what
+ * the app answers the people he is running it for.
+ */
+async function callerRoles(): Promise<{ roles: string[]; admin: boolean }> {
   try {
     const header = getRequest()?.headers?.get("authorization") ?? "";
-    if (!header.startsWith("Bearer ")) return [];
+    if (!header.startsWith("Bearer ")) return { roles: [], admin: false };
     const token = header.slice(7).trim();
-    if (token.split(".").length !== 3) return [];
+    if (token.split(".").length !== 3) return { roles: [], admin: false };
     const { data: user, error } = await supabaseAdmin.auth.getUser(token);
-    if (error || !user?.user) return [];
+    if (error || !user?.user) return { roles: [], admin: false };
     const id = user.user.id;
     const blocked = await kb.from("blocked_accounts").select("user_id").eq("user_id", id).maybeSingle();
-    if (blocked.data) return [];
-    const { data: roles, error: roleError } = await kb.from("user_roles").select("role").eq("user_id", id);
-    if (roleError || !roles) return [];
-    return roles
-      .map((row: { role: string }) => String(row.role))
-      .filter((role: string) => role === "teacher" || role === "student" || role === "parent");
+    if (blocked.data) return { roles: [], admin: false };
+    const [roleRows, ownerRow] = await Promise.all([
+      kb.from("user_roles").select("role").eq("user_id", id),
+      kb.from("platform_owners").select("user_id").eq("user_id", id).maybeSingle(),
+    ]);
+    const rows = ((roleRows?.data ?? []) as { role: string }[]);
+    const roles = rows
+      .map((row) => String(row.role))
+      .filter((role) => role === "teacher" || role === "student" || role === "parent");
+    // The same two sources the admin screens trust: the owner table, or the admin role.
+    const admin = !!ownerRow?.data || rows.some((row) => String(row.role) === "admin");
+    return { roles, admin };
   } catch {
-    return [];
+    return { roles: [], admin: false };
   }
 }
 
@@ -521,8 +540,15 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   if (!questionText) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
   if (isOutOfScope(questionText)) return { kind: "refused", reason: "out_of_scope", supportWhatsapp, lang };
 
-  const [roles, entries] = await Promise.all([callerRoles(), loadEntries()]);
+  const [caller, entries] = await Promise.all([callerRoles(), loadEntries()]);
+  const roles = caller.roles;
   const allowed = new Set(["public", ...roles]);
+  // Whoever runs the platform sees every entry, so he can check the answer each role is given.
+  if (caller.admin) {
+    allowed.add("teacher");
+    allowed.add("student");
+    allowed.add("parent");
+  }
   const visible = entries.filter((entry) => entry.audience.some((audience) => allowed.has(audience)));
 
   if (!tokensOf(question).length) {
