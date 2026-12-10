@@ -10,7 +10,7 @@ import { normalizeCode, normalizePhone, phoneToEmail } from "@/lib/invite-codes"
  * code never leaves a half-made account behind.
  */
 
-type QueryError = { message: string } | null;
+type QueryError = { message: string; code?: string | number; status?: number } | null;
 type Row = Record<string, unknown>;
 
 type SelectOne<T> = { maybeSingle: () => Promise<{ data: T | null; error: QueryError }> };
@@ -80,8 +80,18 @@ export async function createAccountWithCode(input: RegisterInput): Promise<Regis
     user_metadata: { full_name: input.fullName, phone },
   });
   if (created.error || !created.data?.user) {
-    const message = created.error?.message ?? "";
+    const failure = created.error as { message?: string; code?: string | number } | null;
+    const message = failure?.message ?? "";
+    const errorCode = String(failure?.code ?? "");
+    // The project refuses any password that appears in a breach list (GoTrue weak_password),
+    // and any password shorter than the project minimum. Both need their own message: telling
+    // the person "try again" leaves them typing the same password forever.
+    if (/weak_password|known to be weak|easy to guess|pwned|should be at least \d+ characters/i.test(`${errorCode} ${message}`)) {
+      throw new Error("weak_password");
+    }
     if (/already|exists|registered|duplicate/i.test(message)) throw new Error("phone_taken");
+    // Never let a real auth failure disappear behind the generic message again.
+    console.error("[signup] auth.admin.createUser failed", { code: errorCode, message });
     throw new Error("create_failed");
   }
 
