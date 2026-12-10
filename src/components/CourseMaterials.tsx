@@ -256,7 +256,7 @@ export function TeacherMaterialsPanel({ courseId }: { courseId: string }) {
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => { e.preventDefault(); setFile(e.dataTransfer.files[0] ?? null); }}
         >
-          {tr("الملف (PDF، PowerPoint، Word، صور، فيديو)")}
+          {tr("ملف المادة للطلاب (PDF، PowerPoint، Word، صور، فيديو، صوت). تحليل المنهج بياخد PDF بس من قسم «ملفات المقرر» فوق.")}
           <span className="material-file-input">
             <Upload className="size-7 text-primary" aria-hidden="true" />
             <strong>{file?.name ?? tr("اسحب الملف هنا أو اضغط للاختيار")}</strong>
