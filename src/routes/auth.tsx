@@ -63,6 +63,13 @@ function registerError(err: unknown, ar: boolean): string {
   if (/phone_taken/i.test(raw)) return ar ? "الرقم ده متسجل قبل كده. سجّل الدخول، أو اطلب استعادة كلمة المرور." : "This phone is already registered.";
   if (/too_many_attempts/i.test(raw)) return ar ? "محاولات كتير غلط. استنى ربع ساعة وجرب تاني." : "Too many attempts. Try again in 15 minutes.";
   if (/create_failed/i.test(raw)) return ar ? "تعذّر إنشاء الحساب. جرب تاني." : "Could not create the account.";
+  // الحساب بيتعمل قبل ما الكود يتطبق، فلو التطبيق فشل لسبب نظامي (الدالة مش موجودة، الطلب قطع، صلاحية)
+  // الرسالة العامة «تعذّر استخدام الكود» بتلبّس المشكلة للكود وتخلي الشخص يجرب أكواد تانية على الفاضي.
+  if (/code_not_applied|code not applied|schema cache|could not find the function|does not exist|timeout|timed out|fetch failed|network|connection|permission denied|deadlock|serialization/i.test(raw)) {
+    return ar
+      ? "الحساب اتعمل، بس الكود ما اتطبقش، فمش هتلاقي المقرر ولا المجموعة. متسجلش تاني بنفس الكود — ابعت للّي أداهولك الرسالة دي يفعّل الكود على حسابك."
+      : "Your account was created but the invite code was not applied, so the course and group are missing. Do not sign up again with the same code: send this message to whoever gave it to you so they can apply it to your account.";
+  }
   return codeErrorMessage(raw);
 }
 
