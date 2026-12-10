@@ -3,6 +3,7 @@ import { useLocation } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { MessageCircle, Send, X } from "lucide-react";
 
+import { supabase } from "@/integrations/supabase/client";
 import { ZekoButton } from "@/components/ZekoButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,7 +52,7 @@ function entryText(message: { entry?: Entry; lang?: "ar" | "en" }) {
 const copy = {
   ar: {
     title: "زيكو",
-    subtitle: "مساعد ذكاؤبيا",
+    subtitle: "مساعدك فى سمارت كلاس",
     intro: "أهلاً 👋 أنا زيكو. اسألني عن أي خطوة في البرنامج وهقولك عليها بالتفصيل، ولو مش عارف حاجة هوجّهك لحد من الفريق.",
     placeholder: "اكتب سؤالك…",
     send: "ابعت",
@@ -70,7 +71,7 @@ const copy = {
   },
   en: {
     title: "Zeko",
-    subtitle: "Zakaa2obia assistant",
+    subtitle: "Your assistant in SmartClass",
     intro: "Hi 👋 I'm Zeko. Ask me about any step in the platform and I'll walk you through it, and if I don't know something I'll point you to a person.",
     placeholder: "Type your question…",
     send: "Send",
@@ -97,6 +98,16 @@ function whatsappUrl(number: string | null | undefined, question: string, screen
   return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
 }
 
+/**
+ * Zeko's picture, from the settings the admin screen writes: the header and every reply inside the
+ * chat use this one picture. Until a picture is uploaded the letter «ز» stands in for it.
+ */
+function ZekoFace({ url, small = false }: { url: string; small?: boolean }) {
+  const box = small ? "size-6 text-[11px]" : "size-9 text-sm";
+  if (url) return <img src={url} alt="" aria-hidden="true" className={`${box} shrink-0 rounded-full object-cover`} />;
+  return <span aria-hidden="true" className={`${box} grid shrink-0 place-items-center rounded-full bg-primary/15 font-bold text-primary`}>ز</span>;
+}
+
 /** The way out when Zeko cannot answer: a WhatsApp message with the question already written. */
 function Handoff({ number, screen, ar, label }: { number: string | null | undefined; screen: string; ar: boolean; label: string }) {
   const href = whatsappUrl(number, ar ? "من زيكو" : "from Zeko", screen, ar);
@@ -120,11 +131,30 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const ask = useServerFn(askZeko);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [avatar, setAvatar] = useState("");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const nextId = useRef(1);
+
+  // One small read of the public settings row: the picture the admin screen saved.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const db = supabase as unknown as { from: (table: string) => any };
+    db.from("platform_settings")
+      .select("assistant_avatar_url")
+      .eq("id", "public")
+      .maybeSingle()
+      .then(({ data }: { data: { assistant_avatar_url?: string } | null }) => {
+        if (live) setAvatar(String(data?.assistant_avatar_url ?? ""));
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -172,7 +202,7 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
         className="surface flex max-h-[min(30rem,calc(100dvh-9rem))] min-h-[17rem] w-[min(23rem,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border shadow-xl"
       >
         <header className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-primary/15 text-sm font-bold text-primary">ز</span>
+          <ZekoFace url={avatar} />
           <span className="min-w-0 flex-1">
             <span className="block truncate font-bold">{t.title}</span>
             <span className="block truncate text-xs text-muted-foreground">{t.subtitle}</span>
@@ -183,12 +213,17 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
         </header>
 
         <div ref={listRef} aria-live="polite" className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-3">
-          <p className="rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed">{t.intro}</p>
+          <div className="flex items-start gap-2">
+            <ZekoFace url={avatar} small />
+            <p className="min-w-0 flex-1 rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed">{t.intro}</p>
+          </div>
 
           {messages.map((message) => message.from === "user" ? (
             <p key={message.id} className="ms-auto max-w-[85%] rounded-xl bg-primary/15 px-3 py-2 text-sm leading-relaxed">{message.text}</p>
           ) : (
-            <div key={message.id} className="max-w-[92%] space-y-2">
+            <div key={message.id} className="flex items-start gap-2">
+              <ZekoFace url={avatar} small />
+              <div className="min-w-0 max-w-[92%] space-y-2">
               {message.entry ? (
                 <div className="rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed">
                   <p className="font-semibold">{entryText(message).title}</p>
@@ -212,6 +247,7 @@ function ZekoPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
                 <p className="rounded-xl bg-muted px-3 py-2 text-sm leading-relaxed">{message.text}</p>
               )}
               <Handoff number={message.handoff} screen={pathname} ar={ar} label={t.handoff} />
+              </div>
             </div>
           ))}
 
