@@ -103,6 +103,8 @@ export const grantRetake = createServerFn({ method: "POST" })
       .single();
     if (error || !attempt) throw new Error("المحاولة غير موجودة");
     await assertCourseTeacher(context.supabase, attempt.course_id);
+    // A course teacher must not grant an extra attempt to themselves.
+    if (attempt.student_id === context.userId) throw new Error("لا يمكنك منح محاولة إضافية لنفسك");
 
     const { error: upErr } = await supabaseAdmin.from("retake_grants").upsert(
       {
