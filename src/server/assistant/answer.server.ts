@@ -4,6 +4,7 @@
 import { getRequest } from "@tanstack/react-start/server";
 
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { pickEntryWithModel } from "./zeko-router.server";
 
 // The generated database types predate these two tables, so they are read through an untyped handle.
 const kb = supabaseAdmin as unknown as { from: (table: string) => any };
@@ -183,6 +184,13 @@ const SYNONYMS: Record<string, string> = {
   "بيقولي": "يقول", "بيقول": "يقول", "يقولي": "يقول",
   "سر": "مرور", "المرور": "مرور",
   "دخل": "دخول", "سجلت": "تسجيل",
+  // "make / create / open / start / register an account": one verb, so the order of the words and
+  // the verb the person happens to use do not change the answer.
+  "اعمل": "عمل", "انشي": "عمل", "انشئ": "عمل", "انشا": "عمل", "انشاء": "عمل", "انشئي": "عمل",
+  "عمل": "عمل", "يعمل": "عمل", "اعملي": "عمل", "انشيء": "عمل",
+  "اسجل": "تسجيل", "اسجلت": "تسجيل", "سجلني": "تسجيل", "تسجيل": "تسجيل",
+  "افتح": "فتح", "فتح": "فتح", "ابدا": "ابدا", "ابدأ": "ابدا", "ابدي": "ابدا",
+  "ابوايا": "ولي", "ابوك": "ولي", "ابويا": "ولي",
   "راجع": "مراجعه", "مراجعة": "مراجعه", "revision": "مراجعه",
   "دخلت": "دخول", "رفعت": "رفع", "جربت": "تجرب", "عملت": "اعمل", "ضفت": "اضف", "شفت": "شوف",
   // the same person, however the family says it
@@ -385,7 +393,14 @@ function isOutOfScope(questionText: string) {
   return OUT_OF_SCOPE.some((term) => questionText.includes(normalize(term)));
 }
 
-export type RankedEntry = { row: ZekoEntryRow; score: number };
+export type RankedEntry = {
+  row: ZekoEntryRow;
+  score: number;
+  /** How many of the question's words appear in this entry's title: the topic signal. */
+  titleHits: number;
+  /** The part of the score that came from the person's role, which is not a topic. */
+  roleBonus: number;
+};
 
 /** Scores every entry against one question. Exported so the matching can be tested without a server. */
 export function rankEntries(
@@ -413,7 +428,8 @@ export function rankEntries(
       const topic = TITLE_FLOOR + (1 - TITLE_FLOOR) * titleMatch(asked, index, row);
       const screenBonus = screen && row.screens.some((path) => path && path !== "/" && screen.startsWith(path)) ? SCREEN_BONUS : 0;
       const roleBonus = row.audience.some((audience) => roles.includes(audience)) ? ROLE_BONUS : 0;
-      return { row, score: base * topic + phrasingBonus(questionText, row) + screenBonus + roleBonus };
+      const titleHits = tokensOf(`${row.title_ar} ${row.title_en}`).filter((token) => asked.includes(token)).length;
+      return { row, score: base * topic + phrasingBonus(questionText, row) + screenBonus + roleBonus, titleHits, roleBonus };
     })
     .sort((left, right) => right.score - left.score);
 }
@@ -433,13 +449,32 @@ function phrasingOnlyMatch(rows: ZekoEntryRow[], questionText: string) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-/** The single decision the panel relies on: answer, or refuse and hand over to a person. */
+/**
+ * The single decision the panel relies on: answer, or refuse and hand over to a person.
+ *
+ * Two entries often fit the same question almost equally well, because the words people use are
+ * shared («حساب» is in the sign-up entry and in the sign-in entry). Refusing every such question
+ * was worse than answering it, so a near-tie is settled by the topic: of the entries that fit, the
+ * one whose title the question actually talks about wins. The role bonus is not a topic, so it
+ * never decides a tie on its own. If the topic does not settle it either, Zeko still refuses.
+ */
 export function decide(ranked: RankedEntry[]): ZekoEntryRow | null {
   const best = ranked[0];
   if (!best || best.score < CLEAR_MATCH) return null;
   const runnerUp = ranked[1];
-  if (runnerUp && best.score - runnerUp.score < TIE_MARGIN) return null;
-  return best.row;
+  if (!runnerUp || best.score - runnerUp.score >= TIE_MARGIN) return best.row;
+
+  const close = ranked.filter((entry) => best.score - entry.score < TIE_MARGIN).slice(0, 3);
+  const withoutRole = (entry: RankedEntry) => entry.score - entry.roleBonus;
+  const byTopic = [...close].sort((left, right) => right.titleHits - left.titleHits || withoutRole(right) - withoutRole(left));
+  const winner = byTopic[0]!;
+  const second = byTopic[1];
+  if (!second) return winner.row;
+  // The question has to touch the winner's topic and not the runner-up's.
+  if (winner.titleHits > second.titleHits) return winner.row;
+  // Same topic signal on both: only a clear lead once the role bonus is taken out is good enough.
+  if (withoutRole(winner) - withoutRole(second) >= TIE_MARGIN && withoutRole(winner) >= CLEAR_MATCH) return winner.row;
+  return null;
 }
 
 /**
@@ -558,6 +593,12 @@ export async function answerZeko(question: string, screen?: string): Promise<Zek
   }
 
   const entry = decide(rankEntries(visible, question, screen, roles, entries));
-  if (!entry) return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
-  return { kind: "answer", entry, supportWhatsapp, lang };
+  if (entry) return { kind: "answer", entry, supportWhatsapp, lang };
+
+  // Layer 2: the matcher is not sure. A small model reads the question and picks one entry from
+  // the list the person is allowed to see, and only the slug comes back: the answer shown is still
+  // the steps stored in the database. Slow, broken or off-list means the same refusal as before.
+  const picked = await pickEntryWithModel(questionText, visible);
+  if (picked) return { kind: "answer", entry: picked, supportWhatsapp, lang };
+  return { kind: "refused", reason: "unknown", supportWhatsapp, lang };
 }
