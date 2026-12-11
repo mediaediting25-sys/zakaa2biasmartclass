@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { supabase } from "@/integrations/supabase/client";
+import { untyped } from "@/lib/center-catalog";
+import { codeErrorMessage } from "@/lib/invite-codes";
 import { AdminMessagesInbox } from "@/components/AdminMessagesInbox";
 import { PlanProgress } from "@/components/PlanProgress";
 
@@ -141,9 +143,9 @@ function ParentHome() {
 
   const link = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.rpc("redeem_link_code", { _code: code });
-      if (error) throw new Error(tr("رمز الربط غير صحيح أو منتهي الصلاحية"));
-      return data as string;
+      const { data, error } = await untyped.rpc("redeem_invite_code", { _code: code });
+      if (error) throw new Error(codeErrorMessage(error.message));
+      return (data as { student_id: string }).student_id;
     },
     onSuccess: (id) => {
       toast.success(tr("تم ربط الابن بحسابك"));
