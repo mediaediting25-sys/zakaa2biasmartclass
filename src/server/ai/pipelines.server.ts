@@ -400,13 +400,38 @@ export async function extractCurriculum(
   if (!index.entries.length) {
     const { data: existingDraftUnits, error: existingUnitsError } = await admin
       .from("units")
-      .select("title")
+      .select("id, title")
       .eq("course_id", doc.course_id)
       .eq("status", "draft")
       .limit(60);
     if (existingUnitsError) throw existingUnitsError;
     const existingUnitNames = [...new Set((existingDraftUnits ?? []).map(({ title }) => title.trim()).filter(Boolean))];
     const existingUnitInstruction = `\nEXISTING DRAFT UNIT TITLES IN THIS COURSE: ${JSON.stringify(existingUnitNames)}. If the pages cover exactly the same topic as one of these titles, use that exact title verbatim; if the topic is different, keep the textbook title unchanged and do not force a match.`;
+    // دروس المسودة الموجودة في المقرر، مجمّعة على الوحدة اللي هي فيها: الموديل بيعيد استخدام
+    // نفس عنوان الدرس بالحرف بدل ما يخترع صيغة تانية لنفس الدرس، فمايتكررش الدرس جوه الوحدة.
+    const { data: existingDraftLessons, error: existingLessonsError } = await admin
+      .from("lessons")
+      .select("title, unit_id")
+      .eq("course_id", doc.course_id)
+      .eq("status", "draft")
+      .limit(400);
+    if (existingLessonsError) throw existingLessonsError;
+    const lessonsByUnit = new Map<string, string[]>();
+    for (const row of existingDraftLessons ?? []) {
+      const lessonTitle = row.title?.trim();
+      if (!lessonTitle) continue;
+      const list = lessonsByUnit.get(row.unit_id) ?? [];
+      if (!list.includes(lessonTitle)) list.push(lessonTitle);
+      lessonsByUnit.set(row.unit_id, list);
+    }
+    const existingLessonLines = (existingDraftUnits ?? [])
+      .map((unit) => ({ title: unit.title?.trim(), lessons: lessonsByUnit.get(unit.id) ?? [] }))
+      .filter((entry) => entry.title && entry.lessons.length)
+      .slice(0, 60)
+      .map((entry) => `- ${entry.title}: ${entry.lessons.slice(0, 25).map((title) => `«${title}»`).join(", ")}`);
+    const existingLessonInstruction = existingLessonLines.length
+      ? `\nEXISTING DRAFT LESSONS IN THIS COURSE, grouped by the unit they already sit in:\n${existingLessonLines.join("\n")}\nIf the pages cover exactly the same lesson as one of these titles, reuse that exact title verbatim and keep it under that same unit; if the lesson is different, keep the textbook's own title unchanged and do not force a match.`
+      : "";
     const chunks = splitForAnalysis(pages, warnings);
     if (chunks.length > 1) {
       warnings.push(`الملف اتقسم ${chunks.length} أجزاء للتحليل والنتايج اتدمجت — File analysed in ${chunks.length} parts and merged.`);
@@ -426,7 +451,7 @@ export async function extractCurriculum(
         schema: curriculumSchema as unknown as Record<string, unknown>,
         effort: "medium",
         // A part is told which part it is, so it extracts what these pages hold instead of inventing the rest.
-        system: `${chunks.length > 1 ? `${system}\nPART ${index_ + 1} OF ${chunks.length}: extract only what these pages contain.` : system}${existingUnitInstruction}${known}`,
+        system: `${chunks.length > 1 ? `${system}\nPART ${index_ + 1} OF ${chunks.length}: extract only what these pages contain.` : system}${existingUnitInstruction}${existingLessonInstruction}${known}`,
         user: `SOURCE:\n${source}`,
       });
       const parsed = parseCurriculum(raw);
