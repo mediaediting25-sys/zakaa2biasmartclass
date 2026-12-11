@@ -398,6 +398,15 @@ export async function extractCurriculum(
   }
 
   if (!index.entries.length) {
+    const { data: existingDraftUnits, error: existingUnitsError } = await admin
+      .from("units")
+      .select("title")
+      .eq("course_id", doc.course_id)
+      .eq("status", "draft")
+      .limit(60);
+    if (existingUnitsError) throw existingUnitsError;
+    const existingUnitNames = [...new Set((existingDraftUnits ?? []).map(({ title }) => title.trim()).filter(Boolean))];
+    const existingUnitInstruction = `\nEXISTING DRAFT UNIT TITLES IN THIS COURSE: ${JSON.stringify(existingUnitNames)}. If the pages cover exactly the same topic as one of these titles, use that exact title verbatim; if the topic is different, keep the textbook title unchanged and do not force a match.`;
     const chunks = splitForAnalysis(pages, warnings);
     if (chunks.length > 1) {
       warnings.push(`الملف اتقسم ${chunks.length} أجزاء للتحليل والنتايج اتدمجت — File analysed in ${chunks.length} parts and merged.`);
@@ -417,7 +426,7 @@ export async function extractCurriculum(
         schema: curriculumSchema as unknown as Record<string, unknown>,
         effort: "medium",
         // A part is told which part it is, so it extracts what these pages hold instead of inventing the rest.
-        system: `${chunks.length > 1 ? `${system}\nPART ${index_ + 1} OF ${chunks.length}: extract only what these pages contain.` : system}${known}`,
+        system: `${chunks.length > 1 ? `${system}\nPART ${index_ + 1} OF ${chunks.length}: extract only what these pages contain.` : system}${existingUnitInstruction}${known}`,
         user: `SOURCE:\n${source}`,
       });
       const parsed = parseCurriculum(raw);
