@@ -48,8 +48,18 @@ const phrases: Record<string, string> = {
   "هدف/أهداف": "objectives"
 };
 
+// أخطاء قاعدة البيانات وواجهة البرمجة بتيجي إنجليزي، وفيها أسماء جداول وسياسات داخلية.
+// مينفعش تظهر للمستخدم زي ما هي: أي رسالة من الشكل ده بتتحول لجملة واحدة واضحة.
+const INTERNAL_ERROR =
+  /row-level security|permission denied for|violates (row-level security|foreign key|not-null|check|unique) constraint|duplicate key value|violates unique constraint|null value in column|relation "|column "|schema cache|could not find the (table|function)|PGRST\d|invalid input syntax|syntax error at or near|invalid JWT|JWT expired/i;
+
 export function localizeMessage(locale: Locale, rawText: string) {
   const text = stripAiLimit(rawText);
+  if (INTERNAL_ERROR.test(text)) {
+    return locale === "ar"
+      ? "تعذّر تنفيذ الطلب. جرّب تاني، ولو المشكلة اتكررت ابعتلنا صورة للشاشة."
+      : "Could not complete the request. Try again, and send us a screenshot if it keeps happening.";
+  }
   if (locale !== "en") return text;
   if (phrases[text]) return phrases[text];
   let result = text;
@@ -67,4 +77,3 @@ export function localizeNotification(locale: Locale, title: string, body: string
   let translatedBody = kind === "teacher_comment" ? body : body ? localizeMessage(locale, body) : body;
   if (title.startsWith("تسليم جديد:") && translatedBody) translatedBody = translatedBody.replace(/(\d+\/\d+) في /, "$1 in ");
   return { title: translatedTitle, body: translatedBody };
-}
