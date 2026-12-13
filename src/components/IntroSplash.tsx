@@ -1,8 +1,11 @@
 import { useI18n } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import portrait from "@/assets/splash-portrait.mp4.asset.json";
-import landscape from "@/assets/splash-landscape.mp4.asset.json";
+
+// الفيديوهين بقوا في مجلد public وبقوا أخف بكتير (٣٩٢ كيلو بدل ٢ ميجا،
+// و٢٨١ كيلو بدل ١.٧ ميجا)، فبيوصلوا أسرع بكتير على الموبايل.
+const PORTRAIT_SRC = "/splash-portrait.mp4";
+const LANDSCAPE_SRC = "/splash-landscape.mp4";
 
 // فيديو الافتتاح بيتعرض مرة واحدة في المتصفح، مش مرة في كل جلسة،
 // ومش بيغطي الشاشة وهو لسه بيحمّل: الصفحة اللي تحته بتفضل ظاهرة
@@ -42,7 +45,7 @@ export function IntroSplash() {
       return;
     }
     const isPortrait = window.matchMedia("(orientation: portrait)").matches;
-    setSrc(isPortrait ? portrait.url : landscape.url);
+    setSrc(isPortrait ? PORTRAIT_SRC : LANDSCAPE_SRC);
   }, []);
 
   const close = () => {
