@@ -377,6 +377,7 @@ export async function extractCurriculum(
   doc: { id: string; course_id: string },
   pages: { page: number; text: string }[],
   language?: "ar" | "en",
+  options?: { force?: boolean },
 ) {
   const pageMap = new Map(pages.map((p) => [p.page, p.text]));
   const warnings: string[] = [];
@@ -384,13 +385,17 @@ export async function extractCurriculum(
   const index = createUnitIndex();
 
   // نفس الملف في نفس المقرر: بنرجّع التحليل المحفوظ بدل نداء موديل جديد. مفيش قراءة من مقرر تاني.
-  const { data: cached, error: cacheError } = await admin
-    .from("curriculum_cache")
-    .select("structure")
-    .eq("course_id", doc.course_id)
-    .eq("content_hash", hash)
-    .maybeSingle();
-  if (cacheError) warnings.push("تعذّر قراءة كاش التحليل — Analysis cache unavailable.");
+  // «إعادة» بتتخطى الكاش عن قصد: الملف اللي نتيجته غلط لازم يتقرأ من جديد، مش ترجعله نفس النتيجة المحفوظة.
+  const cacheRead = options?.force
+    ? null
+    : await admin
+        .from("curriculum_cache")
+        .select("structure")
+        .eq("course_id", doc.course_id)
+        .eq("content_hash", hash)
+        .maybeSingle();
+  const cached = cacheRead?.data ?? null;
+  if (cacheRead?.error) warnings.push("تعذّر قراءة كاش التحليل — Analysis cache unavailable.");
   const stored = cached ? CachedZ.safeParse(cached.structure) : null;
   if (stored?.success) {
     warnings.push("التحليل موجود من قبل لنفس الملف — استُخدم بدون نداء جديد للموديل.");
