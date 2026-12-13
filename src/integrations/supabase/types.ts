@@ -1641,6 +1641,28 @@ export type Database = {
           },
         ]
       }
+      draft_cleanup_backup: {
+        Row: {
+          deleted_at: string
+          id: string
+          kind: string
+          row_data: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          deleted_at?: string
+          id?: string
+          kind: string
+          row_data: NonNullable<Json>
+        }
+        Update: {
+          deleted_at?: string
+          id?: string
+          kind?: string
+          row_data?: NonNullable<Json>
+        }
+        Relationships: []
+      }
       enrollments: {
         Row: {
           class_id: string | null
@@ -3601,6 +3623,10 @@ export type Database = {
       choose_my_role: {
         Args: { _role: Database["public"]["Enums"]["app_role"] }
         Returns: undefined
+      }
+      cleanup_duplicate_drafts: {
+        Args: { _apply?: boolean; _course_id: string }
+        Returns: Json
       }
       code_attempt_gate: { Args: { _kind: string }; Returns: undefined }
       code_attempt_record: {
