@@ -9,6 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { useI18n } from "@/lib/i18n";
 import { formatDayTime } from "@/lib/date-format";
 import { setQuestionImage, generateAssessmentBatch, generateExamStyleQuestions, publishAssessment, deleteQuestion as deleteQuestionFn, deleteActivity as deleteActivityFn } from "@/lib/teacher.functions";
+import { quizUnits } from "@/lib/ai-limit";
+import { myAiQuota } from "@/lib/ai-usage";
 import { ImagePlus, Check, SlidersHorizontal, Sparkles, Trash2, X } from "lucide-react";
 import { loadCurriculum, setItemStatus } from "@/lib/api";
 import { assessmentSection } from "@/lib/assessment";
@@ -37,6 +39,8 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
   const [gradeTouched, setGradeTouched] = useState(false);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [genError, setGenError] = useState<string | null>(null);
+  /** True while the balance is read for the confirmation, so a second click cannot start a second run. */
+  const [quoting, setQuoting] = useState(false);
   // The generation form used to show الصف empty while the course already knows its grade level.
   const gradeQ = useQuery({
     queryKey: ["course-grade", courseId],
@@ -60,6 +64,29 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
   const imageFn = useServerFn(setQuestionImage);
   const imaging = useMutation({ mutationFn: (a: { questionId: string; remove?: boolean; hint?: string }) => imageFn({ data: a }), onSuccess: r => { if (r?.imageUnavailable) toast.warning(tr("تعذّر توليد صورة الآن. السؤال محفوظ بدون صورة، ويمكنك المحاولة لاحقًا من زر «توليد صورة للسؤال»")); else toast.success(tr("تم تحديث صورة السؤال — راجعها ثم اعتمد السؤال")); refresh(); }, onError: (e: Error) => toast.error(message(e.message)) });
   const pres = usePresentations(courseId);
+  /**
+   * Before a generation run: the units it will take and what the teacher has left, worded like the file
+   * analysis confirmation, so a run never draws from the paid balance without being announced first.
+   */
+  const confirmSpend = async () => {
+    const units = quizUnits(count, language);
+    // A failed read still confirms: the units are known here, only the balance is missing.
+    const q = await myAiQuota().catch(() => null);
+    if (q?.exempt) return true;
+    const left = q && q.caps ? Math.max(0, q.caps.quiz - q.used.quiz) : 0;
+    const ar = locale === "ar";
+    const asked = count === 1 ? "سؤال واحد" : count === 2 ? "سؤالين" : count <= 10 ? `${count} أسئلة` : `${count} سؤال`;
+    const what = ar ? `${asked}${language === "both" ? " لكل لغة" : ""}` : `${count} ${count === 1 ? "question" : "questions"}${language === "both" ? " per language" : ""}`;
+    return window.confirm(
+      q
+        ? ar
+          ? `الطلب ده ${what}، وهيحسب ${units} وحدة. المتاح عندك: ${left} من باقتك و${q.credits} رصيد إضافي. نكمل؟`
+          : `This request is ${what} and will use ${units} units. You have ${left} left in your plan and ${q.credits} extra credit. Continue?`
+        : ar
+          ? `الطلب ده ${what}، وهيحسب ${units} وحدة. نكمل؟`
+          : `This request is ${what} and will use ${units} units. Continue?`,
+    );
+  };
   const generation = useMutation({
     mutationFn: () => qType === "exam" ? exam({ data: { lessonId, topic, count, age, grade, language } }) : generate({ data: { courseId, unitId: unitId || undefined, lessonId: lessonId || undefined, topic, count, age, grade, language, kind: qType === "homework" ? "homework" : "practice" } }),
     onSuccess: r => { setGenError(null); setWarnings(r.warnings); toast.success(tr("تم توليد {0} سؤال موثّق للمراجعة", r.created)); refresh(); setReviewFilter("needs"); setTab("review"); },
@@ -104,7 +131,7 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <label className="grid gap-2 text-sm font-bold">{tr("نوع التوليد")}<select className="h-11 rounded-md border bg-background px-3" value={qType} onChange={e => setQType(e.target.value as typeof qType)}><option value="practice">{tr(names.practice)}</option><option value="homework">{tr(names.homework)}</option><option value="exam">{tr(names.exam)}</option><option value="manual">{tr(names.manual)}</option></select></label>
       </div>
-      {qType === "manual" ? <ManualQuestionForm units={curriculum.units} lessons={curriculum.lessons} activities={curriculum.activities} onSaved={refresh} /> : <form className="assessment-generator surface grid gap-4 p-5 sm:grid-cols-2" onSubmit={e => { e.preventDefault(); setWarnings([]); setGenError(null); generation.mutate(); }}>
+      {qType === "manual" ? <ManualQuestionForm units={curriculum.units} lessons={curriculum.lessons} activities={curriculum.activities} onSaved={refresh} /> : <form className="assessment-generator surface grid gap-4 p-5 sm:grid-cols-2" onSubmit={async e => { e.preventDefault(); setWarnings([]); setGenError(null); if (quoting || generation.isPending) return; setQuoting(true); try { if (await confirmSpend()) generation.mutate(); } finally { setQuoting(false); } }}>
         <div className="assessment-generator-title sm:col-span-2"><span className="grid size-11 place-items-center rounded-xl bg-secondary text-primary"><SlidersHorizontal className="size-5" /></span><div><h3 className="font-display text-xl font-bold">{tr("إعدادات التوليد")}</h3><p className="text-sm text-muted-foreground">{tr(names[qType])}</p></div></div>
         {genError && (
           <div role="alert" className="flex items-start justify-between gap-3 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2">
@@ -123,7 +150,7 @@ export function AssessmentWorkspace({ courseId, curriculum, refresh }: { courseI
         <label className="grid gap-2 text-sm">{tr("لغة التوليد")}<select className="h-11 rounded-md border bg-background px-3" value={language} onChange={e => setLanguage(e.target.value as "ar" | "en" | "both")}><option value="ar">العربية</option><option value="en">English</option><option value="both">{tr("العربية والإنجليزية — العدد لكل لغة")}</option></select></label>
         <label className="grid gap-2 text-sm">{tr("سن الطالب")}<Input type="number" min={4} max={22} required value={age} onChange={e => setAge(Number(e.target.value))} /></label>
         <label className="grid gap-2 text-sm">{tr("الصف")}<Input value={grade} maxLength={80} placeholder={gradeQ.data && !grade ? gradeQ.data : undefined} onChange={e => { setGradeTouched(true); setGrade(e.target.value); }} /></label>
-        <Button type="submit" className="min-h-12 text-base sm:col-span-2" disabled={generation.isPending || !lessons.length}><Sparkles className="size-5" />{generation.isPending ? tr("جارٍ التوليد…") : tr(names[qType])}</Button>
+        <Button type="submit" className="min-h-12 text-base sm:col-span-2" disabled={generation.isPending || quoting || !lessons.length}><Sparkles className="size-5" />{generation.isPending ? tr("جارٍ التوليد…") : quoting ? (locale === "ar" ? "جارٍ التحقق من الرصيد…" : "Checking your balance…") : tr(names[qType])}</Button>
       </form>}
     </TabsContent>
     <TabsContent value="review" className="py-6">
