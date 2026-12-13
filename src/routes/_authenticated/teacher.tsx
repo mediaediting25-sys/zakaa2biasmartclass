@@ -248,6 +248,7 @@ function TeacherHome() {
                                         <Link
                                           to="/course/$courseId"
                                           params={{ courseId: s.courseId }}
+                                          search={{ tab: "students", student: s.studentId }}
                                           className="text-primary underline-offset-4 hover:underline"
                                         >
                                           {tr("عرض التقرير")}
