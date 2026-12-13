@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useI18n } from "@/lib/i18n";
@@ -46,9 +47,14 @@ export function publishedToNames(pubs: Publication[] | undefined, groups: Course
 
 /** Arabic text for the errors the group publishing functions raise. */
 export function groupPublishError(text: string, ar: boolean): string {
+  // سبب الرفض اللي السيرفر بيبعته بين قوسين (زي «بلا صفحة أو اقتباس من الكتاب») بيفضل زي ما هو، عشان المعلم يعرف ناقصه إيه بالظبط.
+  const reason = text.match(/\(([^()]*)\)\s*$/)?.[1];
+  const withReason = (base: string) => (reason ? `${base} (${reason})` : base);
   if (/group has no students/i.test(text)) return ar ? "مجموعة من غير طلاب. وزّع الطلاب على المجموعات أولًا." : "One of the chosen groups has no students. Assign students to it first.";
-  if (/choose at least one group/i.test(text)) return ar ? "اختر مجموعة واحدة على الأقل." : "Choose at least one group.";
+  if (/choose at least one group/i.test(text) || /اختار مجموعة واحدة على الأقل/.test(text)) return ar ? "اختر مجموعة واحدة على الأقل قبل النشر." : "Choose at least one group before publishing.";
   if (/group does not belong to this course/i.test(text)) return ar ? "المجموعة مش تابعة للمقرر." : "That group does not belong to this course.";
+  if (/أنشئ مجموعة فيها طالب/.test(text)) return ar ? "النشر مقفول: لازم مجموعة فيها طالب واحد على الأقل. اعمل مجموعة من تبويب «الطلاب» ← «المجموعات» وضيف فيها طالب، وبعدها جرّب تاني." : "Publishing is locked: you need a group with at least one student. Create one under Students → Groups, add a student, then try again.";
+  if (/لا يوجد سؤال معتمد/.test(text) || /no complete, approved question/i.test(text)) return ar ? withReason("مفيش سؤال معتمد وجاهز للنشر، فمفيش حاجة اتنشرت. اعتمد الأسئلة من تبويب «الأسئلة والأنشطة» ← «المراجعة والسجل»، وبعدها اضغط «نشر المعتمد» تاني") : withReason("No approved question is ready to publish, so nothing was published. Approve questions under Questions & activities → Review, then publish again");
   if (/not allowed/i.test(text)) return ar ? "غير مصرح" : "Not allowed";
   return text;
 }
@@ -97,10 +103,27 @@ export function GroupPublishDialog({ courseId, open, onOpenChange, itemLabel, bu
             </ul>
           )}
         {groups.length > 0 && !ready.length && <p className="text-sm text-amber-600">{tr("مفيش مجموعة فيها طلاب. وزّع الطلاب على المجموعات من تبويب الطلاب أولًا.")}</p>}
+        {!!ready.length && !selected.length && <p className="text-sm text-amber-600">{ar ? "مفيش مجموعة مختارة. علّم على مجموعة واحدة على الأقل عشان تنشر، أو اقفل النافذة لو مش عايز تنشر دلوقتي." : "No group is selected. Tick at least one group to publish to, or close this window if you do not want to publish now."}</p>}
         {!!q.data?.unassigned && <p className="text-xs text-amber-600">{tr("{0} طالب بدون مجموعة لن يشاهدوا المحتوى حتى تضيفهم لمجموعة.", q.data.unassigned)}</p>}
         <DialogFooter>
           <Button variant="outline" onClick={() => close(false)}>{tr("إلغاء")}</Button>
-          <Button disabled={busy || !selected.length} onClick={() => onConfirm(selected)}>{busy ? tr("جارٍ النشر…") : tr("نشر")}</Button>
+          <Button
+            disabled={busy}
+            onClick={() => {
+              // الزرار بيفضل شغال عشان لو مفيش مجموعة مختارة يقول للمعلم، بدل ما يقف ساكت.
+              if (!groups.length) {
+                toast.error(ar ? "المقرر مالوش مجموعات. اعمل مجموعة من تبويب «الطلاب» ← «المجموعات» وضيف فيها طالب، وبعدها ارجع تنشر." : "This course has no groups yet. Create one under Students → Groups, add a student, then come back to publish.");
+                return;
+              }
+              if (!selected.length) {
+                toast.error(ar ? "اختار مجموعة واحدة على الأقل قبل النشر." : "Choose at least one group before publishing.");
+                return;
+              }
+              onConfirm(selected);
+            }}
+          >
+            {busy ? tr("جارٍ النشر…") : tr("نشر")}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
