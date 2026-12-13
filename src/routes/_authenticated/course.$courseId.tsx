@@ -33,6 +33,14 @@ import { GroupPublishDialog, groupPublishError, useCourseGroups } from "@/compon
 import { grantRetake, listCourseReports, setTeacherComment } from "@/lib/reports.functions";
 
 export const Route = createFileRoute("/_authenticated/course/$courseId")({
+  /**
+   * زر «عرض التقرير» في لوحة المعلم بيفتح المقرر على تبويب الطلاب ← تقارير الطلاب
+   * ومفلتر على طالب واحد. من غير الباراميترز دول الصفحة بتفتح على الملفات والمواد.
+   */
+  validateSearch: (s: Record<string, unknown>): { tab?: string | undefined; student?: string | undefined } => ({
+    tab: typeof s["tab"] === "string" && s["tab"] ? s["tab"] : undefined,
+    student: typeof s["student"] === "string" && s["student"] ? s["student"] : undefined,
+  }),
   head: () => ({
     meta: [
       { property: "og:title", content: "استوديو المنهج — ذكاؤبيا سمارت كلاس" },
@@ -65,6 +73,7 @@ const statusLabel: Record<string, string> = {
 
 
   const { courseId } = Route.useParams();
+  const { tab: tabParam, student: studentParam } = Route.useSearch();
   const { user } = useSession();
   const qc = useQueryClient();
   const process = useServerFn(processDocument);
@@ -234,8 +243,15 @@ const statusLabel: Record<string, string> = {
   });
 
   const c = cur.data;
-  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "students">("files");
+  const [tab, setTab] = useState<"files" | "pacing" | "questions" | "students">(tabParam === "students" ? "students" : "files");
   const [studentView, setStudentView] = useState<"reports" | "attendance" | "groups" | "codes">("reports");
+  // لو الرابط جه من «عرض التقرير» وفيه طالب، نفتح تبويب الطلاب ← التقارير عليه طول ما الباراميتر موجود.
+  useEffect(() => {
+    if (tabParam === "students") {
+      setTab("students");
+      setStudentView("reports");
+    }
+  }, [tabParam, studentParam]);
   /**
    * «نشر المعتمد» بيقول للمعلم هو عمل إيه أو ناقصه إيه. قبل كده الزرار كان بيبقى مقفول
    * فيسكت تمامًا لو مفيش مجموعة فيها طالب: مفيش رسالة، مفيش تفسير، ومفيش حاجة بتحصل.
@@ -478,7 +494,7 @@ const statusLabel: Record<string, string> = {
           ))}
         </div>
         <div className={studentView === "reports" ? "" : "hidden"}>
-          <StudentReports courseId={courseId} />
+          <StudentReports courseId={courseId} studentId={studentParam} />
         </div>
         <div className={studentView === "attendance" ? "" : "hidden"}>
           <AttendancePanel courseId={courseId} />
@@ -499,6 +515,7 @@ const statusLabel: Record<string, string> = {
 
 type Report = {
   id: string;
+  studentId: string;
   studentName: string;
   activityTitle: string;
   score: number | null;
@@ -509,11 +526,16 @@ type Report = {
   answers: { stem: string; choice: string | null; correctAnswer: string | null; isCorrect: boolean | null; score: number | null; points: number }[];
 };
 
-function StudentReports({ courseId }: { courseId: string }) {
+function StudentReports({ courseId, studentId }: { courseId: string; studentId?: string | undefined }) {
   const { tr, locale, message } = useI18n();
   const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** لما الصفحة تتفتح من «عرض التقرير» بنعرض تقارير الطالب ده لوحده، وفيه زرار يرجع لكل الطلاب. */
+  const [only, setOnly] = useState<string | null>(studentId ?? null);
+  useEffect(() => {
+    setOnly(studentId ?? null);
+  }, [studentId]);
   const { data, isLoading } = useQuery({
     queryKey: ["course-reports", courseId],
     queryFn: () => listCourseReports({ data: { courseId } }),
@@ -531,14 +553,27 @@ function StudentReports({ courseId }: { courseId: string }) {
     onError: (e: Error) => toast.error(message(e.message)),
   });
 
-  const reports = (data?.reports ?? []) as Report[];
+  const allReports = (data?.reports ?? []) as Report[];
+  const reports = only ? allReports.filter((r) => r.studentId === only) : allReports;
   return (
     <section className="surface mt-8 rounded-2xl p-5">
-      <h2 className="mb-3 font-display text-lg font-bold">{tr("تقارير الطلاب")}</h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-bold">{tr("تقارير الطلاب")}</h2>
+        {only && (
+          <div className="flex items-center gap-2">
+            {reports[0] && <Badge variant="secondary">{reports[0].studentName}</Badge>}
+            <Button size="sm" variant="outline" onClick={() => setOnly(null)}>
+              {tr("عرض كل الطلاب")}
+            </Button>
+          </div>
+        )}
+      </div>
       {isLoading ? (
         <p className="text-sm text-muted-foreground">{tr("جارٍ التحميل…")}</p>
       ) : !reports.length ? (
-        <p className="text-sm text-muted-foreground">{tr("لم يسلّم أي طالب نشاطاً بعد.")}</p>
+        <p className="text-sm text-muted-foreground">
+          {only ? tr("الطالب ده لسه مسلّمش أي نشاط.") : tr("لم يسلّم أي طالب نشاطاً بعد.")}
+        </p>
       ) : (
         <ul className="space-y-3">
           {reports.map((r) => (
