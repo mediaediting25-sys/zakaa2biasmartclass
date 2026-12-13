@@ -52,7 +52,8 @@ export const processDocument = createServerFn({ method: "POST" })
     // «إعادة» على ملف خلص تحليله قبل كده: نتيجته القديمة لسه في خطة الدراسة، فلازم نعرف نرجّعها لو الإعادة فشلت.
     const wasProcessed = doc.processing_status === "processed";
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
+    const { checkedDocumentObjectKey, indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
+    checkedDocumentObjectKey(doc);
     const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
     // Claim the file with one conditional UPDATE, before anything else. The old read-then-write check let two
     // clicks that arrived together both pass it, and both reserved a unit for the same pages.
@@ -60,6 +61,8 @@ export const processDocument = createServerFn({ method: "POST" })
       .from("documents")
       .update({ processing_status: "processing", processing_error: null })
       .eq("id", doc.id)
+      .eq("course_id", doc.course_id)
+      .eq("storage_path", doc.storage_path)
       .or("processing_status.neq.processing,processing_status.is.null")
       .select("id");
     if (claimError) throw new Error(claimError.message);
@@ -81,6 +84,7 @@ export const processDocument = createServerFn({ method: "POST" })
     try {
       // The units are taken once the page count is known and before any paid OCR or model call starts.
       const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc, {
+        storageClient: context.supabase,
         beforeOcr: async ({ pages: total, ocrPages }) => {
           eventId = await reserveAi(supabaseAdmin, context.userId, "file", fileUnits(total, ocrPages), `document:${doc.id}`);
         },
@@ -141,7 +145,7 @@ export const quoteDocument = createServerFn({ method: "POST" })
     await assertTeacher(context.supabase, doc.course_id);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { inspectDocument } = await import("@/server/ai/pipelines.server");
-    const info = await inspectDocument(supabaseAdmin, doc);
+    const info = await inspectDocument(context.supabase, doc);
     const units = fileUnits(info.pages, info.ocrPages);
     const { data: q } = await (supabaseAdmin as any).rpc("ai_quota_state", { _teacher: context.userId });
     const exempt = q?.exempt === true;
