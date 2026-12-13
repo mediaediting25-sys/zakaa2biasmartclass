@@ -216,8 +216,16 @@ const statusLabel: Record<string, string> = {
   const [picking, setPicking] = useState(false);
   const publishAll = useMutation({
     mutationFn: (groupIds?: string[]) => publish({ data: { courseId, ...(groupIds ? { groupIds } : {}) } }),
-    onSuccess: (r) => {
-      toast.success(tr("تم نشر {0} سؤال معتمد للطلاب", r.published));
+    onSuccess: (r, ids) => {
+      // بعد النشر المعلم لازم يعرف اتنشر إيه وفين، مش رقم لوحده.
+      const to = groups.filter((g) => (ids ?? []).includes(g.id)).map((g) => g.name);
+      toast.success(
+        to.length
+          ? locale === "ar"
+            ? `تم نشر ${r.published} سؤال معتمد للطلاب في مجموعة: ${to.join("، ")}.`
+            : `Published ${r.published} approved questions to: ${to.join(", ")}.`
+          : tr("تم نشر {0} سؤال معتمد للطلاب", r.published),
+      );
       r.rejected.slice(0, 3).forEach((x) => toast.warning(tr("لم يُنشر «{0}»: {1}", x.stem, x.reasons.map(message).join(locale === "ar" ? "، " : ", "))));
       qc.invalidateQueries({ queryKey: ["group-publications", courseId] });
       refresh();
@@ -228,6 +236,41 @@ const statusLabel: Record<string, string> = {
   const c = cur.data;
   const [tab, setTab] = useState<"files" | "pacing" | "questions" | "students">("files");
   const [studentView, setStudentView] = useState<"reports" | "attendance" | "groups" | "codes">("reports");
+  /**
+   * «نشر المعتمد» بيقول للمعلم هو عمل إيه أو ناقصه إيه. قبل كده الزرار كان بيبقى مقفول
+   * فيسكت تمامًا لو مفيش مجموعة فيها طالب: مفيش رسالة، مفيش تفسير، ومفيش حاجة بتحصل.
+   */
+  const openPublish = () => {
+    const ar = locale === "ar";
+    if (!c) {
+      toast.error(ar ? "لسه بجيب دروس المقرر. اضغط «نشر المعتمد» تاني بعد لحظة." : "The course lessons are still loading. Press Publish again in a moment.");
+      return;
+    }
+    if (groupsQ.isLoading) {
+      toast.error(ar ? "لسه بجيب مجموعات المقرر. اضغط «نشر المعتمد» تاني بعد لحظة." : "The course groups are still loading. Press Publish again in a moment.");
+      return;
+    }
+    if (groupsQ.isError) {
+      toast.error(ar ? "تعذر تحميل مجموعات المقرر، فمش عارفين هنشر لمين. حدّث الصفحة وجرّب تاني." : "Could not load the course groups, so there is nowhere to publish. Refresh the page and try again.");
+      return;
+    }
+    if (!canPublish) {
+      toast.error(
+        groups.length
+          ? ar
+            ? "النشر مقفول: المجموعات اللي عندك فيها مفيش طالب واحد. ضيف الطلاب لمجموعة من تبويب «الطلاب» ← «المجموعات»، وبعدها اضغط «نشر المعتمد» تاني."
+            : "Publishing is locked: none of your groups has a student yet. Add students to a group under Students → Groups, then press Publish again."
+          : ar
+            ? "النشر مقفول: المقرر مالوش مجموعات. اعمل مجموعة من تبويب «الطلاب» ← «المجموعات» وضيف فيها طالب، وبعدها اضغط «نشر المعتمد» تاني."
+            : "Publishing is locked: this course has no groups yet. Create one under Students → Groups, add a student to it, then press Publish again.",
+        { duration: 12000 },
+      );
+      setTab("students");
+      setStudentView("groups");
+      return;
+    }
+    setPicking(true);
+  };
   const tabs: { id: typeof tab; label: string }[] = [
     { id: "files", label: tr("الملفات والمواد") },
     { id: "pacing", label: tr("خطة الدراسة") },
@@ -268,10 +311,10 @@ const statusLabel: Record<string, string> = {
       nav={[{ to: "/teacher", label: tr("مقرراتي") }]}
       actions={
         <div className="flex items-center gap-3">
-          <Button onClick={() => setPicking(true)} disabled={publishAll.isPending || !c || !canPublish} title={!canPublish ? tr("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر") : undefined}>
-            {tr("نشر المعتمد")}
+          <Button onClick={openPublish} disabled={publishAll.isPending} title={!canPublish ? tr("أنشئ مجموعة فيها طالب واحد على الأقل قبل النشر") : undefined}>
+            {publishAll.isPending ? tr("جارٍ النشر…") : tr("نشر المعتمد")}
           </Button>
-          {!canPublish && (
+          {!canPublish && !groupsQ.isLoading && !groupsQ.isError && (
             <button type="button" onClick={() => { setTab("students"); setStudentView("groups"); }} className="text-sm font-bold text-amber-600 underline">
               {tr("أنشئ مجموعة فيها طالب أولًا")}
             </button>
