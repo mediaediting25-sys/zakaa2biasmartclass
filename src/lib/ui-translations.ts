@@ -530,6 +530,8 @@ const english: Record<string, string> = {
   "تعذر تحميل المجموعات": "Could not load the groups",
   "لمجموعة: {0}": "For: {0}",
   "منشور لمجموعة: {0}": "Published to: {0}",
+  "عرض كل الطلاب": "View all students",
+  "الطالب ده لسه مسلّمش أي نشاط.": "This student has not submitted any activity yet.",
 };
 
 export function translateUi(locale: Locale, text: string, ...values: (string | number)[]) {
