@@ -38,7 +38,9 @@ function plainError(raw: string): string {
 /** Index a PDF and extract a grounded curriculum draft (never auto-published). */
 export const processDocument = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
-  .inputValidator((d: unknown) => z.object({ documentId: z.string().uuid(), language: z.enum(["ar", "en"]).optional() }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ documentId: z.string().uuid(), language: z.enum(["ar", "en"]).optional(), redo: z.boolean().optional() }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     const { data: doc, error } = await context.supabase
       .from("documents")
@@ -47,6 +49,8 @@ export const processDocument = createServerFn({ method: "POST" })
       .maybeSingle();
     if (error || !doc) throw new Error("المستند غير موجود — document not found");
     await assertTeacher(context.supabase, doc.course_id);
+    // «إعادة» على ملف خلص تحليله قبل كده: نتيجته القديمة لسه في خطة الدراسة، فلازم نعرف نرجّعها لو الإعادة فشلت.
+    const wasProcessed = doc.processing_status === "processed";
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { indexDocument, extractCurriculum } = await import("@/server/ai/pipelines.server");
     const { reserveAi, refundAi } = await import("@/server/ai-quota.server");
@@ -83,7 +87,7 @@ export const processDocument = createServerFn({ method: "POST" })
       });
       const analysis =
         doc.category === "curriculum"
-          ? await extractCurriculum(supabaseAdmin, doc, pages, data.language)
+          ? await extractCurriculum(supabaseAdmin, doc, pages, data.language, { force: data.redo === true })
           : { units: 0, lessons: 0, warnings: [] as string[] };
       // A curriculum run that found nothing gives the units back.
       if (doc.category === "curriculum" && analysis.units === 0) await refundAi(supabaseAdmin, eventId);
@@ -116,10 +120,14 @@ export const processDocument = createServerFn({ method: "POST" })
       const msg = plan.final
         ? `${plainError(raw)} (اتجرب تلقائيًا ${attemptsLabel(plan.attempts)} ومفيش محاولات فاضلة.)`
         : plainError(raw);
-      await supabaseAdmin.from("documents").update({ processing_status: "failed", processing_error: msg }).eq("id", doc.id);
+      // إعادة على ملف كان خلص: النسخة القديمة من التحليل لسه مكانها، فحالة الملف تفضل «تمت المعالجة»
+      // والخطأ يظهر جنبها، بدل ما الملف يبان فاشل وهو عنده وحدات ودروس شغالة.
+      const failedStatus = wasProcessed ? "processed" : "failed";
+      const failedText = wasProcessed ? `الإعادة ما تمّتش، والنسخة القديمة من التحليل زي ما هي. ${msg}` : msg;
+      await supabaseAdmin.from("documents").update({ processing_status: failedStatus, processing_error: failedText }).eq("id", doc.id);
       // The raw cause goes on the job row for later diagnosis; the teacher still reads msg.
       if (job) await supabaseAdmin.from("ai_jobs").update({ ...jobPatch, error: raw.slice(0, 2000) }).eq("id", job.id);
-      throw new Error(msg);
+      throw new Error(failedText);
     }
   });
 
@@ -139,6 +147,93 @@ export const quoteDocument = createServerFn({ method: "POST" })
     const exempt = q?.exempt === true;
     const planLeft = exempt ? units : Math.max(0, (q?.caps?.file ?? 0) - (q?.used?.file ?? 0));
     return { pages: info.pages, ocrPages: info.ocrPages, units, planLeft, credits: (q?.credits ?? 0) as number, exempt, drawsCredit: !exempt && units > planLeft };
+  });
+
+/**
+ * حذف ملف مرفوع: الملف نفسه + صفحاته المفهرسة + مسودة الوحدات والدروس اللي هو أنشأها.
+ * أي درس عليه شغل من عمل المعلم (أسئلة/أنشطة، عرض تقديمي، أو حالة مش «مسودة») بيفضل مكانه في المقرر،
+ * وكذلك الوحدة اللي فيها درس زي ده. المقرر وباقي الملفات وأسئلة الطلاب وإجاباتهم مش بتتلمس.
+ */
+export const deleteDocument = createServerFn({ method: "POST" })
+  .middleware([requireLiveAccount])
+  .inputValidator((d: unknown) => z.object({ documentId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: doc, error } = await context.supabase
+      .from("documents")
+      .select("id, course_id, storage_path, file_name, processing_status")
+      .eq("id", data.documentId)
+      .maybeSingle();
+    if (error || !doc) throw new Error("الملف غير موجود — document not found");
+    await assertTeacher(context.supabase, doc.course_id);
+    if (doc.processing_status === "processing")
+      throw new Error("الملف بيتحلّل دلوقتي. استنى لحد ما التحليل يخلص وبعدها امسحه.");
+
+    const { data: unitRows, error: unitsError } = await context.supabase
+      .from("units")
+      .select("id, status")
+      .eq("course_id", doc.course_id)
+      .eq("source_document_id", doc.id);
+    if (unitsError) throw new Error("تعذر قراءة وحدات الملف. جرّب تاني.");
+    const unitIds = (unitRows ?? []).map((u) => u.id);
+    // معرّف مستحيل بدل قايمة فاضية، عشان الاستعلام يفضل استعلام واحد بنفس الشكل.
+    const NO_IDS = ["00000000-0000-0000-0000-000000000000"];
+
+    const { data: lessonRows, error: lessonsError } = await context.supabase
+      .from("lessons")
+      .select("id, unit_id, status, source_document_id")
+      .eq("course_id", doc.course_id)
+      .in("unit_id", unitIds.length ? unitIds : NO_IDS);
+    if (lessonsError) throw new Error("تعذر قراءة دروس الملف. جرّب تاني.");
+    const lessonIds = (lessonRows ?? []).map((l) => l.id);
+
+    // اللي عليه شغل من عمل المعلم مايتحذفش: نشاط/أسئلة (وعليها إجابات طلاب) أو عرض تقديمي.
+    const { data: activityRows } = await context.supabase
+      .from("activities")
+      .select("lesson_id")
+      .in("lesson_id", lessonIds.length ? lessonIds : NO_IDS);
+    const { data: presentationRows } = await context.supabase
+      .from("lesson_presentations")
+      .select("lesson_id")
+      .in("lesson_id", lessonIds.length ? lessonIds : NO_IDS);
+    const used = new Set<string>([
+      ...(activityRows ?? []).map((a) => a.lesson_id),
+      ...(presentationRows ?? []).map((p) => p.lesson_id),
+    ].filter((id): id is string => !!id));
+
+    const removable = (lessonRows ?? [])
+      .filter((l) => l.source_document_id === doc.id && l.status === "draft" && !used.has(l.id))
+      .map((l) => l.id);
+    const removableSet = new Set(removable);
+    const keptLessons = (lessonRows ?? []).filter((l) => !removableSet.has(l.id)).length;
+    const keptUnits = new Set((lessonRows ?? []).filter((l) => !removableSet.has(l.id)).map((l) => l.unit_id));
+    const emptyUnits = (unitRows ?? []).filter((u) => u.status === "draft" && !keptUnits.has(u.id)).map((u) => u.id);
+
+    if (removable.length) {
+      const { error: deleteLessonsError } = await context.supabase.from("lessons").delete().in("id", removable);
+      if (deleteLessonsError) throw new Error("تعذر حذف دروس الملف. جرّب تاني.");
+    }
+    if (emptyUnits.length) {
+      const { error: deleteUnitsError } = await context.supabase.from("units").delete().in("id", emptyUnits);
+      if (deleteUnitsError) throw new Error("تعذر حذف وحدات الملف. جرّب تاني.");
+    }
+    // صفحات الملف وفهرسه وسجل تحليله بيمشوا مع الصف نفسه.
+    const { error: deleteDocError } = await context.supabase.from("documents").delete().eq("id", doc.id);
+    if (deleteDocError) throw new Error("تعذر حذف الملف. جرّب تاني.");
+
+    if (doc.storage_path && doc.storage_path !== "pending") {
+      try {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const folder = `${doc.course_id}/${doc.id}`;
+        const { data: files } = await supabaseAdmin.storage.from("course-documents").list(folder);
+        const paths = (files ?? []).map((f) => `${folder}/${f.name}`);
+        if (paths.length) await supabaseAdmin.storage.from("course-documents").remove(paths);
+      } catch (e) {
+        // الصف اتشال خلاص؛ ملف عالق في التخزين مش بيضر حد ومش بيرجّع الصف.
+        console.error("[docs] storage cleanup after delete failed", { documentId: doc.id, error: errorText(e) });
+      }
+    }
+
+    return { deleted: true, fileName: doc.file_name, units: emptyUnits.length, lessons: removable.length, keptLessons };
   });
 
 export const generateQuestions = createServerFn({ method: "POST" })
