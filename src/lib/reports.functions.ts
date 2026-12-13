@@ -65,6 +65,7 @@ export const listCourseReports = createServerFn({ method: "POST" })
     return {
       reports: attempts.map((a) => ({
         id: a.id,
+        studentId: a.student_id,
         studentName: studentName.get(a.student_id) ?? "طالب",
         activityTitle: actTitle.get(a.activity_id) ?? "نشاط",
         score: a.score,
