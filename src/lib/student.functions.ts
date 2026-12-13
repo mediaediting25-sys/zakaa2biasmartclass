@@ -16,6 +16,14 @@ async function assertActivity(supabase: any, activityId: string) {
   return data as { id: string; course_id: string; title: string; instructions: string | null; target_age: number | null; target_grade: string | null };
 }
 
+/** The bucket stores question images under a single course folder. */
+function questionImageInCourse(path: string | null, courseId: string): path is string {
+  if (!path) return false;
+  const [folder, filename, ...rest] = path.split("/");
+  return folder === courseId && rest.length === 0 && !!filename
+    && /^[A-Za-z0-9_-]/.test(filename) && !/[^A-Za-z0-9_.-]/.test(filename);
+}
+
 /** Questions without answers: correct answers stay on the server. */
 export const getStudentActivity = createServerFn({ method: "POST" })
   .middleware([requireLiveAccount])
@@ -27,6 +35,7 @@ export const getStudentActivity = createServerFn({ method: "POST" })
       .from("questions")
       .select("id, stem, kind, options, points, position, image_path")
       .eq("activity_id", activity.id)
+      .eq("course_id", activity.course_id)
       .eq("status", "published")
       .order("position");
     if (error) throw new Error(error.message);
@@ -52,10 +61,22 @@ export const getStudentActivity = createServerFn({ method: "POST" })
     }
 
     const images = new Map<string, string>();
-    for (const q of qs ?? []) {
-      if (!q.image_path) continue;
-      const { data: signed } = await supabaseAdmin.storage.from("question-images").createSignedUrl(q.image_path, 45);
-      if (signed?.signedUrl) images.set(q.id, signed.signedUrl);
+    const imageQuestions = (qs ?? []).flatMap((q) =>
+      questionImageInCourse(q.image_path, activity.course_id) ? [{ id: q.id, path: q.image_path }] : [],
+    );
+    if (!locked && imageQuestions.length) {
+      const { data: enrollment, error: enrollmentError } = await context.supabase
+        .from("enrollments")
+        .select("student_id")
+        .eq("student_id", context.userId)
+        .eq("course_id", activity.course_id)
+        .maybeSingle();
+      if (!enrollmentError && enrollment) {
+        for (const { id, path } of imageQuestions) {
+          const { data: signed } = await supabaseAdmin.storage.from("question-images").createSignedUrl(path, 45);
+          if (signed?.signedUrl) images.set(id, signed.signedUrl);
+        }
+      }
     }
     return {
       activity,
@@ -107,6 +128,7 @@ export const submitAttempt = createServerFn({ method: "POST" })
       .from("questions")
       .select("id, kind, correct_answer, points, objective_id, explanation")
       .eq("activity_id", activity.id)
+      .eq("course_id", activity.course_id)
       .eq("status", "published");
     if (error) throw new Error(error.message);
     const chosen = new Map(data.answers.map((a) => [a.questionId, a.choice]));
@@ -181,12 +203,25 @@ export const submitAttempt = createServerFn({ method: "POST" })
       if (g.ok) cur.c += 1;
       byObj.set(g.q.objective_id, cur);
     }
+    const courseObjectives = new Map<string, string>();
+    if (byObj.size) {
+      const { data: objectives, error: objectiveError } = await supabaseAdmin
+        .from("objectives")
+        .select("id, description")
+        .eq("course_id", activity.course_id)
+        .in("id", [...byObj.keys()]);
+      if (!objectiveError) {
+        for (const objective of objectives ?? []) courseObjectives.set(objective.id, objective.description ?? "");
+      }
+    }
     const lowSkills: string[] = [];
     for (const [objectiveId, v] of byObj) {
+      if (!courseObjectives.has(objectiveId)) continue;
       const { data: existing } = await supabaseAdmin
         .from("mastery_records")
         .select("id, evidence_count, correct_count")
         .eq("student_id", context.userId)
+        .eq("course_id", activity.course_id)
         .eq("objective_id", objectiveId)
         .maybeSingle();
       const n = (existing?.evidence_count ?? 0) + v.n;
@@ -206,12 +241,11 @@ export const submitAttempt = createServerFn({ method: "POST" })
 
     if (lowSkills.length) {
       try {
-        const { data: objs } = await supabaseAdmin.from("objectives").select("description").in("id", lowSkills);
         const { data: course } = await supabaseAdmin.from("courses").select("teacher_id, title").eq("id", activity.course_id).maybeSingle();
         const { data: prof } = await supabaseAdmin.from("profiles").select("full_name").eq("id", context.userId).maybeSingle();
         const { data: links } = await supabaseAdmin.from("parent_links").select("parent_id").eq("student_id", context.userId).eq("status", "approved");
         const name = prof?.full_name ?? "الطالب";
-        const skills = (objs ?? []).map((o) => o.description).join("، ");
+        const skills = lowSkills.map((id) => courseObjectives.get(id)).filter(Boolean).join("، ");
         const rows: any[] = [
           { user_id: context.userId, title: "تنبيه: مهارة تحتاج مراجعة", body: `مستوى إتقانك أقل من 50% في: ${skills}`, kind: "low_mastery", link: "/student" },
           ...(links ?? []).map((l) => ({ user_id: l.parent_id, title: `تراجع مستوى ${name}`, body: `إتقان أقل من 50% في: ${skills}`, kind: "low_mastery", link: "/parent" })),
