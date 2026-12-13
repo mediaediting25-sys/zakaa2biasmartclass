@@ -71,8 +71,21 @@ export function countOcrPages(pages: { text: string; needsOcr?: boolean }[]) {
   return pages.filter((p) => p.needsOcr || p.text.replace(/\s/g, "").length < 20).length;
 }
 
-export async function inspectDocument(admin: Admin, doc: { storage_path: string }) {
-  const { data: file, error } = await admin.storage.from("course-documents").download(doc.storage_path);
+type StoredDocument = { id: string; course_id: string; storage_path: string };
+
+/** The uploader stores each file under its own course and document folders. */
+export function checkedDocumentObjectKey(doc: StoredDocument): string {
+  const [course, document, filename, ...extra] = doc.storage_path.split("/");
+  if (course !== doc.course_id || document !== doc.id || extra.length || !filename
+    || filename === "." || filename === ".." || /[^A-Za-z0-9_.-]/.test(filename)) {
+    throw new Error("مسار الملف غير صالح لهذا المقرر. ارفع نسخة من الملف في المقرر نفسه.");
+  }
+  return `${doc.course_id}/${doc.id}/${filename}`;
+}
+
+export async function inspectDocument(storageClient: Admin, doc: StoredDocument) {
+  const path = checkedDocumentObjectKey(doc);
+  const { data: file, error } = await storageClient.storage.from("course-documents").download(path);
   if (error || !file) throw new Error("تعذّر تحميل الملف — file download failed");
   const { pages } = await extractPdfPages(new Uint8Array(await file.arrayBuffer()));
   return { pages: pages.length, ocrPages: countOcrPages(pages) };
@@ -81,10 +94,14 @@ export async function inspectDocument(admin: Admin, doc: { storage_path: string 
 /** `beforeOcr` runs once the page count is known and before any paid OCR or embedding starts. It may throw to stop the run. */
 export async function indexDocument(
   admin: Admin,
-  doc: { id: string; course_id: string; storage_path: string },
-  hooks?: { beforeOcr?: (info: { pages: number; ocrPages: number }) => Promise<void> },
+  doc: StoredDocument,
+  hooks?: {
+    storageClient?: Admin;
+    beforeOcr?: (info: { pages: number; ocrPages: number }) => Promise<void>;
+  },
 ) {
-  const { data: file, error } = await admin.storage.from("course-documents").download(doc.storage_path);
+  const path = checkedDocumentObjectKey(doc);
+  const { data: file, error } = await (hooks?.storageClient ?? admin).storage.from("course-documents").download(path);
   if (error || !file) throw new Error("تعذّر تحميل الملف — file download failed");
   const bytes = new Uint8Array(await file.arrayBuffer());
   const { pages } = await extractPdfPages(bytes.slice());
@@ -733,38 +750,32 @@ export async function generateLessonQuestions(
     .single();
   if (!lesson) throw new Error("الدرس غير موجود");
   if (!lesson.source_document_id || !lesson.source_page) throw new Error("لا توجد صفحات مصدر لهذا الدرس");
+  const { data: sourceDocument, error: sourceError } = await admin
+    .from("documents").select("id, course_id, storage_path")
+    .eq("id", lesson.source_document_id).eq("course_id", lesson.course_id).maybeSingle();
+  if (sourceError || !sourceDocument) throw new Error("المصدر غير متاح لهذا المقرر.");
+  checkedDocumentObjectKey(sourceDocument);
   const { data: objectives } = await admin
     .from("objectives")
     .select("id, description, skill")
     .eq("lesson_id", lessonId)
+    .eq("course_id", lesson.course_id)
     .neq("status", "rejected");
 
-  // Retrieve evidence (RAG)
-  const [qv] = await embed([`${lesson.title}\n${lesson.summary ?? ""}\n${(objectives ?? []).map((o) => o.description).join("\n")}`]);
-  const { data: hits, error: mErr } = await admin.rpc("match_source_chunks", {
-    _course_id: lesson.course_id,
-    _query: JSON.stringify(qv),
-    _count: 10,
-  } as never);
-  if (mErr) throw mErr;
-  let chunks = (hits ?? []) as { page_number: number; content: string; document_id: string; similarity: number }[];
-  if (lesson.source_document_id && lesson.source_page) {
-    if (!lesson.source_document_id || !lesson.source_page) throw new Error("لا توجد صفحات مصدر لهذا الدرس");
-    const { data: next } = await admin.from("lessons").select("source_page").eq("source_document_id", lesson.source_document_id).gt("source_page", lesson.source_page).order("source_page").limit(1).maybeSingle();
-    const { data: lessonPages, error: lpError } = await admin.from("source_pages").select("page_number, text_content, document_id").eq("document_id", lesson.source_document_id).gte("page_number", lesson.source_page).lt("page_number", next?.source_page ?? lesson.source_page + 12).order("page_number").limit(12);
-    if (lpError) throw lpError;
-    chunks = (lessonPages ?? []).filter(p => p.text_content?.trim()).map(p => ({ page_number: p.page_number, document_id: p.document_id, content: p.text_content ?? "", similarity: 1 }));
-  }
+  // Read evidence only from the checked document in this lesson's course.
+  const { data: next } = await admin.from("lessons").select("source_page")
+    .eq("course_id", lesson.course_id).eq("source_document_id", sourceDocument.id)
+    .gt("source_page", lesson.source_page).order("source_page").limit(1).maybeSingle();
+  const { data: lessonPages, error: pageError } = await admin.from("source_pages")
+    .select("page_number, text_content, document_id").eq("document_id", sourceDocument.id)
+    .gte("page_number", lesson.source_page).lt("page_number", next?.source_page ?? lesson.source_page + 12)
+    .order("page_number").limit(12);
+  if (pageError) throw pageError;
+  const chunks = (lessonPages ?? []).filter(p => p.text_content?.trim())
+    .map(p => ({ page_number: p.page_number, document_id: p.document_id, content: p.text_content ?? "", similarity: 1 }));
   if (!chunks.length) throw new Error("لا توجد نصوص مفهرسة لهذا المقرر — analyze a document first.");
-
-  const pageIds = [...new Set(chunks.map((c) => c.document_id))];
-  const { data: pageRows } = await admin
-    .from("source_pages")
-    .select("document_id, page_number, text_content")
-    .in("document_id", pageIds)
-    .in("page_number", [...new Set(chunks.map((c) => c.page_number))]);
-  const pageMap = new Map((pageRows ?? []).map((p) => [p.page_number, p.text_content ?? ""]));
-  const source = chunks.map((c) => `[p.${c.page_number}] ${c.content}`).join("\n\n");
+  const pageMap = new Map(chunks.map(p => [p.page_number, p.content]));
+  const source = chunks.map(c => `[p.${c.page_number}] ${c.content}`).join("\n\n");
 
   // The hard duplicate check looks at this lesson only: the same fact may legitimately be tested in another lesson,
   // and comparing against the whole course used to throw away every fresh question once a lesson had a few sets.
