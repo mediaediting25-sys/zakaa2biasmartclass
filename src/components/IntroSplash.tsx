@@ -4,37 +4,84 @@ import { Button } from "@/components/ui/button";
 import portrait from "@/assets/splash-portrait.mp4.asset.json";
 import landscape from "@/assets/splash-landscape.mp4.asset.json";
 
+// فيديو الافتتاح بيتعرض مرة واحدة في المتصفح، مش مرة في كل جلسة،
+// ومش بيغطي الشاشة وهو لسه بيحمّل: الصفحة اللي تحته بتفضل ظاهرة
+// لحد ما أول فريم يبقى جاهز، والمقطع نفسه محدود بـ ٤ ثواني.
+const SEEN_KEY = "intro-seen";
+const PLAY_MS = 4000;
+const BUFFER_MS = 6000;
+const FADE_MS = 400;
+
+function alreadySeen() {
+  try {
+    return localStorage.getItem(SEEN_KEY) === "1" || sessionStorage.getItem(SEEN_KEY) === "1";
+  } catch {
+    // لو التخزين مقفول، منعرضش حاجة عشان ما نعلقش الشاشة.
+    return true;
+  }
+}
+
+function rememberSeen() {
+  try {
+    localStorage.setItem(SEEN_KEY, "1");
+  } catch {
+    // التخزين مقفول: الفيديو هيحاول تاني المرة الجاية، وده أهون من شاشة عالقة.
+  }
+}
+
 export function IntroSplash() {
   const { tr } = useI18n();
-  const [show, setShow] = useState(false);
-  const [leaving, setLeaving] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (sessionStorage.getItem("intro-seen")) return;
+    if (alreadySeen()) {
+      setDone(true);
+      return;
+    }
     const isPortrait = window.matchMedia("(orientation: portrait)").matches;
     setSrc(isPortrait ? portrait.url : landscape.url);
-    setShow(true);
   }, []);
 
   const close = () => {
-    sessionStorage.setItem("intro-seen", "1");
+    rememberSeen();
     setLeaving(true);
-    setTimeout(() => setShow(false), 500);
+    setTimeout(() => setDone(true), FADE_MS);
   };
 
+  // لو الفيديو اتأخر في التحميل، بنسيب الصفحة زي ما هي من غير شاشة سودة.
   useEffect(() => {
-    if (!show) return;
-    const t = setTimeout(close, 8000);
+    if (!src || ready || done) return;
+    const t = setTimeout(() => setDone(true), BUFFER_MS);
     return () => clearTimeout(t);
-  }, [show]);
+  }, [src, ready, done]);
 
-  if (!show || !src) return null;
+  // وبعد ما يبدأ، بيتقفل بعد ٤ ثواني كحد أقصى.
+  useEffect(() => {
+    if (!ready || done) return;
+    const t = setTimeout(close, PLAY_MS);
+    return () => clearTimeout(t);
+  }, [ready, done]);
+
+  if (!src || done) return null;
+  const shown = ready && !leaving;
   return (
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-background transition-opacity duration-500 ${leaving ? "opacity-0" : "opacity-100"}`}
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-background transition-opacity duration-500 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
     >
-      <video src={src} autoPlay muted playsInline onEnded={close} onError={close} className="h-full w-full object-cover" />
+      <video
+        src={src}
+        autoPlay
+        muted
+        playsInline
+        preload="auto"
+        onCanPlay={() => setReady(true)}
+        onEnded={close}
+        onError={close}
+        className="h-full w-full object-cover"
+      />
       <Button
         variant="ghost"
         onClick={close}
