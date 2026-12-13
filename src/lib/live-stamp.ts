@@ -9,10 +9,14 @@ import { supabase } from "@/integrations/supabase/client";
 
 const POLL_MS = 25_000;
 
-// الدالة دي لسه مش موجودة في types.ts المولّد (بيتولّد بعد ما الـmigration تشتغل)،
-// فالنداء هنا مكتوب بشكل مش بيعتمد على الأنواع المولّدة، عشان البيلد مايكسرش.
-type LiveStampCall = () => Promise<{ data: Record<string, string> | null; error: { message?: string } | null }>;
-const callLiveStamp = supabase.rpc as unknown as LiveStampCall;
+type LiveStampResult = { data: Record<string, string> | null; error: { message?: string } | null };
+
+// الدالة دي لسه مش موجودة في types.ts المولّد (بيتولّد بعد ما الـmigration تشتغل).
+// بننادي supabase.rpc كـmethod عشان يفضل مربوط بالعميل، وبنعمل cast للنتيجة بس.
+// (لو سحبنا الدالة نفسها في متغير وناديناها، بيفقد الـthis وبيرمي خطأ صامت.)
+async function fetchLiveStamp(): Promise<LiveStampResult> {
+  return (await supabase.rpc("live_stamp" as never)) as unknown as LiveStampResult;
+}
 
 export function useLiveStamp(enabled = true) {
   const queryClient = useQueryClient();
@@ -37,7 +41,7 @@ export function useLiveStamp(enabled = true) {
         return;
       }
       try {
-        const { data, error } = await callLiveStamp();
+        const { data, error } = await fetchLiveStamp();
         if (!error && data && typeof data === "object") {
           const next = JSON.stringify(data);
           // أول قراءة بتخزن البصمة من غير ما تعمل ريفريش.
