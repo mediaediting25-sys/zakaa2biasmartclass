@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { useI18n } from "@/lib/i18n";
+import { myAiQuota } from "@/lib/ai-usage";
 import { formatStoredDay } from "@/lib/date-format";
 import { readSlides, type LessonSlide } from "@/lib/lesson-tools";
 import { untyped } from "@/lib/center-catalog";
@@ -307,7 +308,34 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
   const [chosenStyle, setChosenStyle] = useState<PresentationStyle>("living_book");
   const [formOpen, setFormOpen] = useState(false);
   const [show, setShow] = useState<Pres | null>(null);
+  /** True while the balance is read for the confirmation, so a second click cannot start a second run. */
+  const [quoting, setQuoting] = useState(false);
   const refresh = () => qc.invalidateQueries({ queryKey: ["presentations", courseId] });
+  /**
+   * Before a presentation run: the units it will take and what the teacher has left, worded like the file
+   * analysis confirmation, so a run never draws from the paid balance without being announced first.
+   */
+  const confirmSpend = async () => {
+    // One unit per language; the slide count does not change it.
+    const units = language === "both" ? 2 : 1;
+    // A failed read still confirms: the units are known here, only the balance is missing.
+    const q = await myAiQuota().catch(() => null);
+    if (q?.exempt) return true;
+    const left = q && q.caps ? Math.max(0, q.caps.presentation - q.used.presentation) : 0;
+    const ar = locale === "ar";
+    const what = ar
+      ? language === "both" ? "عرضين، واحد عربي وواحد إنجليزي" : language === "en" ? "عرض بالإنجليزي" : "عرض بالعربي"
+      : language === "both" ? "two presentations, one in Arabic and one in English" : language === "en" ? "one presentation in English" : "one presentation in Arabic";
+    return window.confirm(
+      q
+        ? ar
+          ? `الطلب ده ${what}، وهيحسب ${units} وحدة. المتاح عندك: ${left} من باقتك و${q.credits} رصيد إضافي. نكمل؟`
+          : `This request is ${what} and will use ${units} units. You have ${left} left in your plan and ${q.credits} extra credit. Continue?`
+        : ar
+          ? `الطلب ده ${what}، وهيحسب ${units} وحدة. نكمل؟`
+          : `This request is ${what} and will use ${units} units. Continue?`,
+    );
+  };
   const m = useMutation({
     mutationFn: () => gen({ data: { lessonId, language, age, count, topic, grade, style: chosenStyle } }),
     onSuccess: () => { toast.success(tr("تم توليد العرض — راجعه ثم انشره")); setFormOpen(false); refresh(); },
@@ -379,7 +407,7 @@ export function LessonPresentationTools({ courseId, lessonId, presentations, mod
             <label className="grid gap-1 text-sm font-medium">{tr("الجزئية المطلوبة")}<Input className="h-11" placeholder={tr("مثال: دورة الماء فقط")} value={topic} maxLength={300} onChange={e => setTopic(e.target.value)} /></label>
           </div>
           <DialogFooter>
-            <Button onClick={() => m.mutate()} disabled={m.isPending}><Sparkles className="size-4" />{m.isPending ? tr("جارٍ التوليد…") : tr("توليد العرض")}</Button>
+            <Button disabled={m.isPending || quoting} onClick={async () => { if (quoting || m.isPending) return; setQuoting(true); try { if (await confirmSpend()) m.mutate(); } finally { setQuoting(false); } }}><Sparkles className="size-4" />{m.isPending ? tr("جارٍ التوليد…") : quoting ? (locale === "ar" ? "جارٍ التحقق من الرصيد…" : "Checking your balance…") : tr("توليد العرض")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>}
