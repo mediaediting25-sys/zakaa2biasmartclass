@@ -107,8 +107,8 @@ function StudentHome() {
   const { tr, locale, message } = useI18n();
   const qc = useQueryClient();
   const [tab, setTab] = useState<"courses" | "attempts" | "parent">("courses");
-  const { data: courses = [] } = useQuery({ queryKey: ["student-courses"], queryFn: listStudentCourses });
-  const { data: attempts = [] } = useQuery({ queryKey: ["my-attempts"], queryFn: () => listMyAttempts() });
+  const { data: courses = [], isPending: coursesPending, isError: coursesFailed } = useQuery({ queryKey: ["student-courses"], queryFn: listStudentCourses });
+  const { data: attempts = [], isPending: attemptsPending } = useQuery({ queryKey: ["my-attempts"], queryFn: () => listMyAttempts() });
 
   return (
     <AppShell title={tr("لوحة الطالب")} homeTo="/student">
@@ -140,7 +140,10 @@ function StudentHome() {
             <PlanProgress courseId={c.id} />
           </Card>
         ))}
-        {!courses.length && <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب كود الدعوة من معلمك.")}</p>}
+        {coursesPending && <p role="status" className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>}
+        {!coursesPending && !courses.length && (coursesFailed
+          ? <p role="alert" className="text-muted-foreground">{tr("تعذر تحميل المحتوى")}</p>
+          : <p className="text-muted-foreground">{tr("لم تنضم لأي مقرر بعد. اطلب كود الدعوة من معلمك.")}</p>)}
       </div>
       </div>
 
@@ -149,7 +152,8 @@ function StudentHome() {
       </div>
 
       <div className={tab === "attempts" ? "" : "hidden"}>
-      {attempts.length === 0 && <p className="text-muted-foreground">{tr("لا توجد محاولات مسلّمة بعد.")}</p>}
+      {attemptsPending && <p role="status" className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>}
+      {!attemptsPending && attempts.length === 0 && <p className="text-muted-foreground">{tr("لا توجد محاولات مسلّمة بعد.")}</p>}
       {attempts.length > 0 && (
         <Card className="p-5">
           <h2 className="mb-3 font-semibold">{tr("محاولاتي")}</h2>
