@@ -3,7 +3,7 @@ import { formatDay } from "@/lib/date-format";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { FileUp } from "lucide-react";
+import { FileUp, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -18,7 +18,7 @@ import {
   loadCurriculum,
   uploadCourseDocument,
 } from "@/lib/api";
-import { processDocument, publishCourse, quoteDocument } from "@/lib/teacher.functions";
+import { deleteDocument, processDocument, publishCourse, quoteDocument } from "@/lib/teacher.functions";
 import { emitAiLimit } from "@/lib/ai-limit";
 import { aiPdfAllowance, monthlyAiUsage } from "@/lib/ai-usage";
 import { PacingPanel } from "@/components/LessonTools";
@@ -69,10 +69,24 @@ const statusLabel: Record<string, string> = {
   const qc = useQueryClient();
   const process = useServerFn(processDocument);
   const quote = useServerFn(quoteDocument);
+  const remove = useServerFn(deleteDocument);
   /** Tells the teacher what a file will cost before it starts when it draws extra credit or needs OCR, then analyses it. */
-  const analyse = async (documentId: string) => {
+  const analyse = async (documentId: string, redo = false) => {
     const q = await quote({ data: { documentId } }).catch(() => null);
-    if (q && (q.ocrPages > 0 || q.drawsCredit)) {
+    const cost = q
+      ? locale === "ar"
+        ? `هياخد ${q.units} وحدة. المتاح عندك: ${q.planLeft} من باقتك و${q.credits} رصيد إضافي.`
+        : `It will use ${q.units} units. You have ${q.planLeft} left in your plan and ${q.credits} extra credit.`
+      : "";
+    if (redo) {
+      // «إعادة» بتقرا الملف من الأول ونتيجتها بتحل محل المسودة القديمة، فبنقول التكلفة والنتيجة قبل ما تبدأ.
+      const ok = window.confirm(
+        locale === "ar"
+          ? `هيتعاد تحليل الملف من الأول، والنتيجة الجديدة هتحل محل مسودة الوحدات والدروس اللي طلعت منه في خطة الدراسة. الدروس اللي عليها أسئلة أو عروض بتفضل زي ما هي. ${cost} نكمل؟`
+          : `The file will be analysed again from scratch and the new result will replace the draft it produced in the study plan. Lessons that already have questions or presentations stay as they are. ${cost} Continue?`,
+      );
+      if (!ok) throw new Error(locale === "ar" ? "مفيش حاجة اتغيرت. الملف زي ما هو." : "Nothing changed. The file is as it was.");
+    } else if (q && (q.ocrPages > 0 || q.drawsCredit)) {
       const ok = window.confirm(
         locale === "ar"
           ? `الملف ده ${q.pages} صفحة${q.ocrPages ? ` (منها ${q.ocrPages} صفحة مصوّرة بتتقرأ بالذكاء الاصطناعي)` : ""}، وهيحسب ${q.units} وحدة. المتاح عندك: ${q.planLeft} من باقتك و${q.credits} رصيد إضافي. نكمل؟`
@@ -80,13 +94,38 @@ const statusLabel: Record<string, string> = {
       );
       if (!ok) throw new Error(locale === "ar" ? "لم يبدأ التحليل. الملف محفوظ، وتقدر تضغط «تحليل الملف» لما تحب." : "Analysis did not start. The file is saved; press “Analyse file” whenever you like.");
     }
-    return process({ data: { documentId, language } });
+    return process({ data: { documentId, language, redo } });
+  };
+  /** حذف الملف: بيتأكد الأول، وبيقول للمعلم اللي هيتحذف واللي هيفضل. */
+  const removeDocument = async (doc: { id: string; file_name: string }) => {
+    const ok = window.confirm(
+      locale === "ar"
+        ? `هيتحذف «${doc.file_name}» نهائيًا: الملف نفسه، وصفحاته المفهرسة، ومسودة الوحدات والدروس اللي طلعت منه واللي لسه من غير أسئلة أو عروض. الدروس اللي عليها أسئلة أو عروض بتفضل في خطة الدراسة، والمقرر وطلابه زي ما هم. مفيش رجعة.`
+        : `“${doc.file_name}” will be deleted for good: the file, its indexed pages, and the draft units and lessons it produced that carry no questions or presentations. Lessons with questions or presentations stay in the study plan, and the course and its students are untouched. This cannot be undone.`,
+    );
+    if (!ok) return;
+    setDeleting(doc.id);
+    try {
+      const r = await remove({ data: { documentId: doc.id } });
+      toast.success(
+        locale === "ar"
+          ? `اتحذف «${doc.file_name}»${r.units || r.lessons ? ` مع ${r.units} وحدة و${r.lessons} درس` : ""}${r.keptLessons ? `، وفضل ${r.keptLessons} درس عليه شغل بتاعك` : ""}.`
+          : `“${doc.file_name}” deleted${r.units || r.lessons ? ` with ${r.units} units and ${r.lessons} lessons` : ""}${r.keptLessons ? `; ${r.keptLessons} lessons with your own work were kept` : ""}.`,
+      );
+      refresh();
+    } catch (e) {
+      toast.error(message((e as Error).message));
+    } finally {
+      setDeleting(null);
+    }
   };
   const publish = useServerFn(publishCourse);
   const [category, setCategory] = useState<"curriculum" | "previous_exams">("curriculum");
   const [language, setLanguage] = useState<"ar" | "en">("ar");
   /** The document whose analysis this tab started, so the row button cannot start a second one. */
   const [analysing, setAnalysing] = useState<string | null>(null);
+  /** The document being deleted right now, so a second click cannot delete twice. */
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const course = useQuery({ queryKey: ["course", courseId], queryFn: () => getCourse(courseId) });
   // This route renders the teacher studio, so it has to know how the viewer relates to this course
@@ -324,7 +363,7 @@ const statusLabel: Record<string, string> = {
               <span className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                 {d.processing_error && <span className="max-w-full break-words text-destructive">{message(d.processing_error)}</span>}
                 <Badge variant="secondary">{docStatusLabel[d.processing_status] ?? d.processing_status}</Badge>
-                {(d.processing_status === "failed" || d.processing_status === "uploaded") && (
+                {(d.processing_status === "failed" || d.processing_status === "uploaded" || d.processing_status === "processed") && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -333,9 +372,14 @@ const statusLabel: Record<string, string> = {
                       // The row stays clickable for a few seconds after a run starts, so the second click is refused
                       // here as well as on the server.
                       if (analysing !== null) return;
+                      const redo = d.processing_status === "processed";
                       setAnalysing(d.id);
                       try {
-                        await analyse(d.id);
+                        const r = await analyse(d.id, redo);
+                        if (redo) {
+                          toast.success(locale === "ar" ? `تمت الإعادة: ${r.units} وحدة، ${r.lessons} درس` : `Redone: ${r.units} units, ${r.lessons} lessons`);
+                          r.warnings.slice(0, 3).forEach((w) => toast.warning(message(w)));
+                        }
                         refresh();
                       } catch (e) {
                         const err = e as Error;
@@ -347,7 +391,20 @@ const statusLabel: Record<string, string> = {
                       }
                     }}
                   >
-                    {analysing === d.id ? tr("جارٍ التحليل…") : d.processing_status === "failed" ? tr("إعادة") : tr("تحليل الملف")}
+                    {analysing === d.id ? tr("جارٍ التحليل…") : d.processing_status === "uploaded" ? tr("تحليل الملف") : tr("إعادة")}
+                  </Button>
+                )}
+                {d.processing_status !== "processing" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-destructive hover:text-destructive"
+                    title={tr("حذف")}
+                    aria-label={tr("حذف")}
+                    disabled={deleting !== null || analysing !== null}
+                    onClick={() => removeDocument(d)}
+                  >
+                    <Trash2 className="size-4" />
                   </Button>
                 )}
               </span>
