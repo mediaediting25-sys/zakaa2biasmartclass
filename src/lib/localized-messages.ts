@@ -77,3 +77,4 @@ export function localizeNotification(locale: Locale, title: string, body: string
   let translatedBody = kind === "teacher_comment" ? body : body ? localizeMessage(locale, body) : body;
   if (title.startsWith("تسليم جديد:") && translatedBody) translatedBody = translatedBody.replace(/(\d+\/\d+) في /, "$1 in ");
   return { title: translatedTitle, body: translatedBody };
+}
