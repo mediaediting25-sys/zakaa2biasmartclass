@@ -50,5 +50,7 @@ export function codeErrorMessage(message: string): string {
   if (/invalid code/i.test(text)) return "الكود مش صحيح. راجع الحروف والأرقام.";
   if (/blocked/i.test(text)) return "الحساب ده محظور.";
   if (/parent code limit/i.test(text)) return "وصلت لحد أكواد ولي الأمر المسموح. لو محتاج كود زيادة، اطلب من الإدارة.";
+  // حدود الباقة (مقررات وطلاب) بتيجي من قاعدة البيانات بالعربي وجاهزة للعرض زي ما هي.
+  if (/الحد الأقصى/.test(text)) return text;
   return "تعذّر استخدام الكود. حاول تاني أو اطلب كود جديد.";
 }
