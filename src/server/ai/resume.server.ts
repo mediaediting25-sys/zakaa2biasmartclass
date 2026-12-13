@@ -1,7 +1,8 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { extractCurriculum, indexDocument } from "@/server/ai/pipelines.server";
+import { checkedDocumentObjectKey, extractCurriculum, indexDocument } from "@/server/ai/pipelines.server";
 import { reserveAi, refundAi } from "@/server/ai-quota.server";
 import { fileUnits } from "@/lib/ai-limit";
+import { assertAccountLive } from "@/server/account-deletion.server";
 
 /** محاولات التحليل التلقائية: الأولى من المعلم + محاولتين من إعادة التشغيل. */
 export const MAX_ANALYSIS_ATTEMPTS = 3;
@@ -50,17 +51,16 @@ export function retryPlan(raw: string, attemptsBefore: number): { attempts: numb
 export type ResumeResult = { ran: boolean; jobId?: string; documentId?: string; error?: string; result?: unknown };
 
 /**
- * بياخد صف واحد مستحق ويشغّله. الحجز بـconditional UPDATE، فتلات صفحات مفتوحة في نفس اللحظة
- * مستحيل ياخدوا نفس الصف. آمن يتنادى في كل فتح صفحة.
+ * The scheduled service claims one due server-authorized job with a conditional update.
  */
 export async function runDueAnalysis(): Promise<ResumeResult> {
   const now = new Date().toISOString();
   const { data: due, error } = await supabaseAdmin
     .from("ai_jobs")
-    .select("id, document_id, created_by, attempts")
+    .select("id, course_id, document_id, created_by, attempts")
     .eq("job_type", "extract_curriculum")
+    .not("retry_authorized_at", "is", null)
     .eq("status", "failed")
-    .not("retry_at", "is", null)
     .lte("retry_at", now)
     .order("retry_at", { ascending: true })
     .limit(3);
@@ -70,32 +70,50 @@ export async function runDueAnalysis(): Promise<ResumeResult> {
       .from("ai_jobs")
       .update({ status: "running", started_at: new Date().toISOString(), retry_at: null })
       .eq("id", candidate.id)
+      .eq("job_type", "extract_curriculum")
+      .not("retry_authorized_at", "is", null)
       .eq("status", "failed")
-      .not("retry_at", "is", null)
-      .select("id, document_id, created_by, attempts")
+      .lte("retry_at", now)
+      .select("id, course_id, document_id, created_by, attempts")
       .maybeSingle();
     if (claimError || !claimed) continue; // حد تاني خدها
-    return runClaimed(claimed as { id: string; document_id: string | null; created_by: string; attempts: number });
+    return runClaimed(claimed);
   }
   return { ran: false };
 }
 
-async function runClaimed(job: { id: string; document_id: string | null; created_by: string; attempts: number }): Promise<ResumeResult> {
-  if (!job.document_id) return { ran: false, jobId: job.id, error: "no document" };
+async function runClaimed(job: { id: string; course_id: string; document_id: string | null; created_by: string; attempts: number }): Promise<ResumeResult> {
+  async function stop(reason: string): Promise<ResumeResult> {
+    await supabaseAdmin.from("ai_jobs")
+      .update({ status: "failed", retry_at: null, error: reason, finished_at: new Date().toISOString() })
+      .eq("id", job.id);
+    return { ran: false, jobId: job.id, error: reason };
+  }
+  if (!job.document_id) return stop("No retry document");
   const { data: doc, error } = await supabaseAdmin
     .from("documents")
     .select("id, course_id, storage_path, category, processing_status")
     .eq("id", job.document_id)
+    .eq("course_id", job.course_id)
     .maybeSingle();
-  if (error || !doc) {
-    await supabaseAdmin.from("ai_jobs").update({ status: "failed", retry_at: null, error: error?.message ?? "document not found" }).eq("id", job.id);
-    return { ran: false, jobId: job.id, error: error?.message ?? "document not found" };
+  if (error || !doc) return stop("Retry document is unavailable for this course");
+  const { data: course, error: courseError } = await supabaseAdmin
+    .from("courses").select("teacher_id").eq("id", doc.course_id).maybeSingle();
+  if (courseError || !course || course.teacher_id !== job.created_by) return stop("Retry owner does not match the course owner");
+  const ownerId = course.teacher_id;
+  try {
+    checkedDocumentObjectKey(doc);
+    await assertAccountLive(supabaseAdmin as never, ownerId);
+  } catch {
+    return stop("Retry document or owner could not be verified");
   }
   // قفل المستند بنفس طريقة التحليل العادي: مفيش إعادة بتشتغل جنب تحليل شغّال.
   const { data: claimedDoc } = await supabaseAdmin
     .from("documents")
     .update({ processing_status: "processing", processing_error: null })
     .eq("id", doc.id)
+    .eq("course_id", doc.course_id)
+    .eq("storage_path", doc.storage_path)
     .or("processing_status.neq.processing,processing_status.is.null")
     .select("id");
   if (!claimedDoc?.length) {
@@ -106,7 +124,10 @@ async function runClaimed(job: { id: string; document_id: string | null; created
   try {
     const { pages, warnings: ocrWarnings } = await indexDocument(supabaseAdmin, doc, {
       beforeOcr: async ({ pages: total, ocrPages }) => {
-        eventId = await reserveAi(supabaseAdmin, job.created_by, "file", fileUnits(total, ocrPages), `document:${doc.id}`);
+        const { data: currentCourse, error: ownershipError } = await supabaseAdmin
+          .from("courses").select("teacher_id").eq("id", doc.course_id).maybeSingle();
+        if (ownershipError || currentCourse?.teacher_id !== ownerId) throw new Error("Retry owner changed");
+        eventId = await reserveAi(supabaseAdmin, ownerId, "file", fileUnits(total, ocrPages), `document:${doc.id}`);
       },
     });
     const analysis =
@@ -119,6 +140,7 @@ async function runClaimed(job: { id: string; document_id: string | null; created
     await supabaseAdmin.from("ai_jobs").update({ status: "succeeded", result, finished_at: new Date().toISOString() }).eq("id", job.id);
     return { ran: true, jobId: job.id, documentId: doc.id, result };
   } catch (e) {
+    await refundAi(supabaseAdmin, eventId);
     const raw = e instanceof Error ? e.message : String(e);
     const plan = retryPlan(raw, job.attempts);
     await supabaseAdmin
