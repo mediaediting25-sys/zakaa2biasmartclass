@@ -38,7 +38,9 @@ type DashboardData = NonNullable<Awaited<ReturnType<typeof getTeacherDashboard>>
 function TeacherHome() {
   const { tr, message } = useI18n();
   const { user } = useSession();
-  const role = useRole(user);
+ const home = useTeacherHome(user?.id);
+const ready = home.isSuccess || home.isError;
+const role = useRole(ready ? user : null);
   const qc = useQueryClient();
   const courses = useQuery({ queryKey: ["courses"], queryFn: listMyCourses });
   const dashboard = useQuery({ queryKey: ["teacher-dashboard"], queryFn: () => getTeacherDashboard() });
