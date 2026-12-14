@@ -40,7 +40,8 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
     displayMode.addEventListener("change", onDisplayMode);
     // Wait until the opening video has finished, even if playback fails.
     const timer = window.setTimeout(() => {
-      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches) setOpen(true);
+      const onDashboard = window.location.pathname.replace(/\/+$/, "") === "/teacher";
+      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches && !onDashboard) setOpen(true);
     }, 9000);
     return () => {
       clearTimeout(timer);
