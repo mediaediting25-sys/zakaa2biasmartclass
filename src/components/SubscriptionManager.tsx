@@ -168,7 +168,7 @@ export function TeacherSubscription({ userId }: { userId: string }) {
     ]);
     if (periods.error || requests.error || profile.error || access.error) throw new Error("Unable to load subscriptions");
     return { periods: periods.data ?? [], requests: requests.data ?? [], createdAt: profile.data.created_at, active: access.data === true };
-  }, refetchInterval: 60_000 });
+  }, refetchInterval: 300_000 });
   const request = useMutation({ mutationFn: async () => {
     const { error } = await supabase.rpc("request_teacher_subscription", { _plan_id: plan, _billing_cycle: cycle });
     if (error) throw error;
