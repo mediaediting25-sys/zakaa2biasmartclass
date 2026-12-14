@@ -12,8 +12,7 @@ export function NotificationBell({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const { data } = useQuery({
     queryKey: ["notifications", userId],
-    refetchInterval: 60000,
-    queryFn: async () => {
+      queryFn: async () => {
       const { data } = await supabase
         .from("notifications")
         .select("id, title, body, kind, link, read_at, created_at")
