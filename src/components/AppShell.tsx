@@ -59,7 +59,7 @@ export function AppShell({
             <img src={roboLogo} alt="" aria-hidden="true" width={36} height={36} className="size-9 rounded-xl object-cover" />
             <span className="hidden truncate sm:inline">{t("app.name")}</span>
           </Link>
-          <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-1">
+          <div className="flex min-w-0 items-center gap-0 overflow-x-auto sm:gap-1">
             <BackButton className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
             <InstallButton className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" />
             <ThemeToggle />
@@ -100,7 +100,7 @@ export function AppShell({
               {profile?.full_name ?? profile?.email}
             </span>
             {user && <NotificationBell userId={user.id} />}
-            {user && <DeleteAccountDialog role={role} email={user.email} />}
+            <div className="hidden sm:block">{user && <DeleteAccountDialog role={role} email={user.email} />}</div>
             <Button
               variant="ghost"
               size="sm"
