@@ -11,8 +11,8 @@ const LANDSCAPE_SRC = "/splash-landscape.mp4";
 // ومش بيغطي الشاشة وهو لسه بيحمّل: الصفحة اللي تحته بتفضل ظاهرة
 // لحد ما أول فريم يبقى جاهز، والمقطع نفسه محدود بـ ٤ ثواني.
 const SEEN_KEY = "intro-seen";
-const PLAY_MS = 4000;
-const BUFFER_MS = 6000;
+const PLAY_MS = 2000;
+const BUFFER_MS = 3000;
 const FADE_MS = 400;
 
 function alreadySeen() {
