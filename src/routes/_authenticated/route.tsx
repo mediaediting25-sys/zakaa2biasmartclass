@@ -62,27 +62,20 @@ function isTransientError(error: unknown) {
   return true;
 }
 
+
 async function loadGuard(userId: string, onboarding: boolean): Promise<GuardLoad> {
   let verified: Awaited<ReturnType<typeof supabase.auth.getUser>>;
-  let blocked: Awaited<ReturnType<typeof supabase.rpc>>;
-  let choice: { data: unknown; error: { message?: string } | null };
-  let myRoles: { data: { role: string }[] | null; error: { message?: string } | null };
+  let guard: { data: unknown; error: { message?: string } | null };
 
   try {
-    [verified, blocked, choice, myRoles] = await Promise.all([
+    [verified, guard] = await Promise.all([
       supabase.auth.getUser(),
-      supabase.rpc("is_account_blocked"),
-      onboarding
-        ? Promise.resolve({ data: { user_id: userId }, error: null })
-        : supabase.from("role_choices").select("user_id").eq("user_id", userId).maybeSingle(),
-      supabase.from("user_roles").select("role").eq("user_id", userId),
+      supabase.rpc("app_guard" as never) as unknown as Promise<{ data: unknown; error: { message?: string } | null }>,
     ]);
   } catch (error) {
     return { status: "failed", message: messageOf(error) };
   }
 
-  // مفيش مستخدم خالص أو السيرفر قال الجلسة باطلة → صفحة الدخول.
-  // فشل شبكة في نفس النداء → شاشة إعادة المحاولة (مش طرد).
   if (verified.error) {
     return isTransientError(verified.error)
       ? { status: "failed", message: messageOf(verified.error) }
@@ -90,18 +83,18 @@ async function loadGuard(userId: string, onboarding: boolean): Promise<GuardLoad
   }
   if (!verified.data?.user) return { status: "signed_out" };
 
-  // لو فحص الحظر نفسه فشل، مش بنسيبه يعدي بالشك ومش بنطرده: شاشة إعادة محاولة.
-  if (blocked.error) return { status: "failed", message: messageOf(blocked.error) };
+  if (guard.error) return { status: "failed", message: messageOf(guard.error) };
 
-  const roles = myRoles.error ? null : ((myRoles.data ?? []).map((row) => row.role as AppRole));
+  const info = (guard.data ?? {}) as { blocked?: boolean; has_choice?: boolean; roles?: string[] };
+  const roles = Array.isArray(info.roles) ? (info.roles as AppRole[]) : null;
   return {
     status: "ok",
     guard: {
       userId,
       at: Date.now(),
       user: verified.data.user as GuardResult["user"],
-      blocked: !!blocked.data,
-      hasChoice: !!(choice.data as { user_id?: string } | null),
+      blocked: info.blocked === true,
+      hasChoice: onboarding ? true : info.has_choice === true,
       roles,
     },
   };
