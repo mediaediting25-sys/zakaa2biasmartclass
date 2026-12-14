@@ -36,11 +36,8 @@ export type TeacherHome = {
 
 const ROLE_PRIORITY: AppRole[] = ["admin", "teacher", "parent", "student"];
 
-/** الدالة لسه مش في types.ts المولّد، فبنناديها بالاسم ونعمل cast للنتيجة بس. */
-const rpc = supabase.rpc as unknown as (fn: string) => Promise<{ data: unknown; error: { message?: string } | null }>;
-
 export async function fetchTeacherHome(): Promise<TeacherHome> {
-  const { data, error } = await rpc("teacher_home");
+    const { data, error } = (await supabase.rpc("teacher_home" as never)) as unknown as { data: unknown; error: { message?: string } | null };
   if (error) throw error;
   if (!data) throw new Error("empty teacher_home");
   return data as TeacherHome;
