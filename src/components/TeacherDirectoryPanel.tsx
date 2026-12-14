@@ -35,7 +35,8 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
   const ar = locale === "ar";
   const qc = useQueryClient();
   const catalog = useQuery(publicSubjectsOptions);
-  const catalogCenters = useQuery(publicCentersOptions);
+  const [centersWanted, setCentersWanted] = useState(false);
+const catalogCenters = useQuery({ ...publicCentersOptions, enabled: centersWanted });
 
   const listing = useQuery({
     queryKey: ["my-listing", userId],
@@ -242,6 +243,7 @@ export function TeacherDirectoryPanel({ userId, courses, coursesTab }: { userId:
     { id: "groups", label: ar ? "مجموعاتي ومواعيدي" : "My groups and schedule" },
   ];
   const show = (id: string) => (tab === id ? "" : "hidden");
+  useEffect(() => { if (tab === "centers") setCentersWanted(true); }, [tab]);
   return (
     <div className="mt-2">
       {myGroups.isSuccess && myGroups.data.length === 0 && tab !== "groups" && (
