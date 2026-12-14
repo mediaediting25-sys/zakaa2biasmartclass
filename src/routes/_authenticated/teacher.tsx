@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { useSession } from "@/hooks/useSession";
 import { createCourse, listMyCourses } from "@/lib/api";
 import { getTeacherDashboard } from "@/lib/teacher-dashboard.functions";
+import { useTeacherHome } from "@/lib/teacher-home";
 import { TeacherDirectoryPanel } from "@/components/TeacherDirectoryPanel";
 import { TeacherSubscription } from "@/components/SubscriptionManager";
 import { ParentModeCard } from "@/components/ParentModeCard";
