@@ -37,7 +37,7 @@ export type TeacherHome = {
 const ROLE_PRIORITY: AppRole[] = ["admin", "teacher", "parent", "student"];
 
 export async function fetchTeacherHome(): Promise<TeacherHome> {
-    const { data, error } = (await supabase.rpc("teacher_home" as never)) as unknown as { data: unknown; error: { message?: string } | null };
+  const { data, error } = (await supabase.rpc("teacher_home" as never)) as unknown as { data: unknown; error: { message?: string } | null };
   if (error) throw error;
   if (!data) throw new Error("empty teacher_home");
   return data as TeacherHome;
@@ -88,7 +88,7 @@ export function primeTeacherHome(qc: QueryClient, userId: string, home: TeacherH
     active: home.subscription?.active === true,
   });
   qc.setQueryData(["ai-usage", userId], toUsage(home.ai_usage));
-  qc.setQueryData(["public-centers"], home.public_centers ?? []);
+   if (home.public_centers && home.public_centers.length > 0) qc.setQueryData(["public-centers"], home.public_centers);
 }
 
 /**
