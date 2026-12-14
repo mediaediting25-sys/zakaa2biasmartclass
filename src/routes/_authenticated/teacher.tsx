@@ -42,7 +42,7 @@ function TeacherHome() {
 const ready = home.isSuccess || home.isError;
 const role = useRole(ready ? user : null);
   const qc = useQueryClient();
-  const courses = useQuery({ queryKey: ["courses"], queryFn: listMyCourses });
+  const courses = useQuery({ queryKey: ["courses"], queryFn: listMyCourses, enabled: ready });
   const dashboard = useQuery({ queryKey: ["teacher-dashboard"], queryFn: () => getTeacherDashboard() });
   const [openMap, setOpenMap] = useState<Record<string, boolean>>({});
   const [title, setTitle] = useState("");
