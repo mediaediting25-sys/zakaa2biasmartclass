@@ -75,6 +75,14 @@ const role = useRole(ready ? user : null);
     onError: (e: Error) => toast.error(message(e.message)),
   });
 
+if (!ready) {
+  return (
+    <main className="grid min-h-screen place-items-center px-4">
+      <p role="status" className="text-muted-foreground">{tr("جارٍ التحميل…")}</p>
+    </main>
+  );
+}
+  
   return (
     <AppShell title={tr("لوحة المعلم")} subtitle={tr("مجموعاتك وطلابك وتقاريرهم في مكان واحد")} homeTo="/teacher">
       {user && role.data === "teacher" && <TeacherSubscription userId={user.id} />}
