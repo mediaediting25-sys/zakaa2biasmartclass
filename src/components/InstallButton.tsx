@@ -10,6 +10,7 @@ export function InstallButton({ className = "" }: { className?: string }) {
   return (
     <Button variant="ghost" size="sm" onClick={openInstall} aria-label={tr("ثبّت التطبيق")} className={className}>
       <Download className="size-4" />
+      <span className="inline sm:hidden">{tr("تثبيت")}</span>
       <span className="hidden sm:inline">{tr("ثبّت التطبيق")}</span>
     </Button>
   );
