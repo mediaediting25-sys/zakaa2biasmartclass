@@ -10,14 +10,22 @@ const LANDSCAPE_SRC = "/splash-landscape.mp4";
 // فيديو الافتتاح بيتعرض مرة واحدة في المتصفح، مش مرة في كل جلسة،
 // ومش بيغطي الشاشة وهو لسه بيحمّل: الصفحة اللي تحته بتفضل ظاهرة
 // لحد ما أول فريم يبقى جاهز، والمقطع نفسه محدود بـ ٤ ثواني.
-const SEEN_KEY = "intro-seen";
+const SEEN_KEY = "intro-seen-day";
 const PLAY_MS = 2000;
 const BUFFER_MS = 3000;
 const FADE_MS = 400;
 
+// يوم محلي بصيغة YYYY-MM-DD: الفيديو بيظهر أول مرة في اليوم، مش أول مرة في العمر.
+function todayKey() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 function alreadySeen() {
   try {
-    return localStorage.getItem(SEEN_KEY) === "1" || sessionStorage.getItem(SEEN_KEY) === "1";
+    return localStorage.getItem(SEEN_KEY) === todayKey();
   } catch {
     // لو التخزين مقفول، منعرضش حاجة عشان ما نعلقش الشاشة.
     return true;
@@ -26,7 +34,7 @@ function alreadySeen() {
 
 function rememberSeen() {
   try {
-    localStorage.setItem(SEEN_KEY, "1");
+    localStorage.setItem(SEEN_KEY, todayKey());
   } catch {
     // التخزين مقفول: الفيديو هيحاول تاني المرة الجاية، وده أهون من شاشة عالقة.
   }
