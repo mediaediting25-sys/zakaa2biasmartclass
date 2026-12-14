@@ -38,7 +38,7 @@ export function AdminMessagesInbox({ audience }: { audience: "teachers" | "stude
   };
   const messages = useQuery({
     queryKey: ["admin-messages-inbox", audience],
-    refetchInterval: 60_000,
+    refetchInterval: 300_000,
     queryFn: async (): Promise<AdminMessage[]> => {
       const { data: sessionData } = await supabase.auth.getSession();
       const uid = sessionData.session?.user.id;
