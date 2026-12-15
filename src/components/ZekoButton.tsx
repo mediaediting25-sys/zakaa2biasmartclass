@@ -54,11 +54,13 @@ export function ZekoButton({ open = false, avatar = "", onClick }: { open?: bool
   return (
     <>
       <style>{MOTION}</style>
+      {/* Physical left, not insetInlineStart: the Arabic screen is RTL, so inline-start is the right side,
+          and the Lovable badge sits in the bottom-right corner. */}
       <div
         className="zeko-fab fixed z-40"
         data-open={open ? "true" : "false"}
         data-seen={seen ? "true" : "false"}
-        style={{ insetInlineStart: "1.75rem", bottom: "calc(7rem + env(safe-area-inset-bottom))" }}
+        style={{ left: "1rem", bottom: "calc(1rem + env(safe-area-inset-bottom))" }}
       >
         <button
           type="button"
