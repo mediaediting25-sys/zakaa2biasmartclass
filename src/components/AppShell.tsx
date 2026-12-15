@@ -137,7 +137,8 @@ export function AppShell({
         )}
       </header>
 
-      <main className="app-main mx-auto w-full max-w-6xl px-3 py-5 sm:px-4 sm:py-8">
+      {/* pb reserves room for the floating Zeko button, so it never sits on top of the last row of content. */}
+      <main className="app-main mx-auto w-full max-w-6xl px-3 py-5 pb-24 sm:px-4 sm:py-8 sm:pb-20">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
           <div className="min-w-0">
             <h1 className="break-words font-display text-xl font-bold sm:text-3xl">{title}</h1>
@@ -179,7 +180,7 @@ function MustChangePassword() {
   if (!user || done || flag.data !== true) return null;
 
   async function save() {
-    if (next.length < 6) return setProblem(ar ? "كلمة المرور 6 حروف على الأقل" : "At least 6 characters");
+    if (next.length < 8) return setProblem(ar ? "كلمة المرور ٨ حروف على الأقل" : "At least 8 characters");
     if (next !== again) return setProblem(ar ? "الكلمتين مش زي بعض" : "The two passwords differ");
     setBusy(true);
     setProblem("");
