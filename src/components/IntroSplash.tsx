@@ -80,7 +80,7 @@ export function IntroSplash() {
   const shown = ready && !leaving;
   return (
     <div
-      className={`fixed inset-0 z-[100] flex items-center justify-center bg-background transition-opacity duration-500 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
+      className={`fixed inset-0 z-[100] flex items-center justify-center bg-background p-4 transition-opacity duration-500 ${shown ? "opacity-100" : "pointer-events-none opacity-0"}`}
     >
       <video
         src={src}
@@ -91,7 +91,8 @@ export function IntroSplash() {
         onCanPlay={() => setReady(true)}
         onEnded={close}
         onError={close}
-        className="h-full w-full object-cover"
+        style={{ maxHeight: "calc(100dvh - 2rem)", maxWidth: "calc(100vw - 2rem)" }}
+        className="rounded-2xl object-contain"
       />
       <Button
         variant="ghost"
