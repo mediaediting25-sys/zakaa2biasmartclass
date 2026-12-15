@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, WifiOff } from "lucide-react";
+import { RefreshCw, ShieldAlert, WifiOff } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { homeForRole, type AppRole } from "@/hooks/useSession";
@@ -15,6 +15,19 @@ const ROLE_PRIORITY: AppRole[] = ["admin", "teacher", "parent", "student"];
 function isTeacherArea(pathname: string) {
   const path = pathname.replace(/\/+$/, "") || "/";
   return path === "/teacher" || path.startsWith("/teacher/");
+}
+
+/**
+ * الشاشات اللي ليها صاحب واحد. ولي الأمر اللي بيفتح شاشة الطالب، أو المعلم اللي بيفتح
+ * شاشة ولي الأمر، مش بيشوف رسالة مفهومة ولا زرار يرجع منه: الصفحة كانت بتفضل بيضا أو
+ * «جارٍ التحميل…» للأبد، لأن كل اللي جوه الشاشة بيعتمد على صلاحية مش موجودة.
+ * الدالة دي بتقول الشاشة دي محتاجة أنهي دور، والحارس اللي تحت بيعرض رسالة واضحة بدلها.
+ */
+function areaRole(pathname: string): AppRole | null {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  if (path === "/student" || path === "/play" || path.startsWith("/play/")) return "student";
+  if (path === "/parent" || path.startsWith("/parent/")) return "parent";
+  return null;
 }
 
 /**
@@ -100,6 +113,25 @@ async function loadGuard(userId: string, onboarding: boolean): Promise<GuardLoad
   };
 }
 
+/** صفحة مش من حساب الداخل: رسالة واحدة واضحة وزرار واحد يرجّعه للوحته. */
+function NotYourScreen({ homeTo }: { homeTo: ReturnType<typeof homeForRole> }) {
+  const { tr } = useI18n();
+  return (
+    <main className="grid min-h-screen place-items-center px-4 py-10">
+      <section className="surface w-full max-w-md p-8 text-center">
+        <ShieldAlert className="mx-auto size-12 text-muted-foreground" aria-hidden="true" />
+        <h1 className="mt-5 font-display text-2xl font-bold">{tr("الصفحة دي مش متاحة لحسابك")}</h1>
+        <p className="mt-3 text-muted-foreground">
+          {tr("الصفحة دي بتاعة نوع حساب تاني. حسابك شغال زي ما هو، ارجع للوحتك وكمّل من هناك.")}
+        </p>
+        <Button asChild className="mt-6 w-full">
+          <Link to={homeTo}>{tr("الرجوع إلى لوحتي")}</Link>
+        </Button>
+      </section>
+    </main>
+  );
+}
+
 function GuardRetryScreen({ detail }: { detail?: string }) {
   const { tr } = useI18n();
   const queryClient = useQueryClient();
@@ -145,9 +177,17 @@ function GuardRetryScreen({ detail }: { detail?: string }) {
 
 /** كل الشاشات جوه الحساب بتراقب بصمة واحدة صغيرة وتحدّث نفسها لما تتغير. */
 function AuthenticatedShell() {
-  const { guardFailed, guardError } = Route.useRouteContext();
+  const { guardFailed, guardError, roles } = Route.useRouteContext();
+  const pathname = useLocation({ select: (location) => location.pathname });
   useLiveStamp(!guardFailed);
   if (guardFailed) return <GuardRetryScreen detail={guardError} />;
+  // لو قراءة الأدوار نفسها فشلت (roles = null) مبنقفلش الشاشة في وش حد بسبب خطأ شبكة؛
+  // السيرفر بيرفض العمليات غير المصرّح بيها في كل الأحوال.
+  const needed = areaRole(pathname);
+  const allowed = !needed || !roles || roles.length === 0 || roles.includes(needed) || roles.includes("admin");
+  if (!allowed) {
+    return <NotYourScreen homeTo={homeForRole(ROLE_PRIORITY.find((role) => (roles ?? []).includes(role)) ?? "student")} />;
+  }
   return <Outlet />;
 }
 
@@ -159,7 +199,7 @@ export const Route = createFileRoute("/_authenticated")({
     try {
       session = await supabase.auth.getSession();
     } catch (error) {
-      return { user: null, guardFailed: true, guardError: messageOf(error) };
+      return { user: null, guardFailed: true, guardError: messageOf(error), roles: null as AppRole[] | null };
     }
     if (!session.data.session?.user) throw redirect({ to: "/auth" });
 
@@ -197,7 +237,7 @@ export const Route = createFileRoute("/_authenticated")({
     // فشل الحارس (شبكة/تايم أوت/خطأ سيرفر) ميعملش صفحة بيضا ومش بيطرد المستخدم:
     // الواجهة بتعرض شاشة واضحة فيها زرار إعادة المحاولة.
     if (loaded.status === "failed") {
-      return { user: null, guardFailed: true, guardError: loaded.message };
+      return { user: null, guardFailed: true, guardError: loaded.message, roles: null as AppRole[] | null };
     }
     if (loaded.status === "signed_out") throw redirect({ to: "/auth" });
 
@@ -213,7 +253,7 @@ export const Route = createFileRoute("/_authenticated")({
       throw redirect({ to: homeForRole(ROLE_PRIORITY.find((role) => roles.includes(role)) ?? "student") });
     }
 
-    return { user: guard.user, guardFailed: false, guardError: "" };
+    return { user: guard.user, guardFailed: false, guardError: "", roles: guard.roles };
   },
   component: AuthenticatedShell,
   // أي خطأ غير متوقع جوه الشاشة يعرض نفس شاشة إعادة المحاولة بدل صفحة بيضا.
