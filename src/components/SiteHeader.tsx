@@ -43,18 +43,18 @@ export function SiteHeader() {
           <span className="hidden truncate sm:inline">{t("app.name")}</span>
         </Link>
 
-        <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto sm:gap-2">
+        <div className="flex min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap [&>*]:shrink-0 sm:gap-2">
           {pathname !== "/" && <BackButton />}
           <InstallButton />
           <ThemeToggle />
-          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex">
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold lg:inline-flex">
             <Link to="/" hash="find-teacher">{tr("ابحث عن معلم")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex"><Link to="/teachers">{teachersLabel}</Link></Button>
-          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex">
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold lg:inline-flex"><Link to="/teachers">{teachersLabel}</Link></Button>
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold lg:inline-flex">
             <Link to="/pricing">{tr("الباقات والأسعار")}</Link>
           </Button>
-          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold sm:inline-flex"><Link to="/news">{tr("الأخبار")}</Link></Button>
+          <Button asChild variant="ghost" size="sm" className="hidden h-9 px-2 text-sm font-bold lg:inline-flex"><Link to="/news">{tr("الأخبار")}</Link></Button>
           <Button variant="ghost" size="sm" className="h-9 shrink-0 px-2 text-sm font-bold" onClick={toggleLocale} aria-label={t("nav.language")} title={t("nav.language")}>
             <Languages className="size-4" />
             <span className="hidden sm:inline">{t("nav.language")}</span>
@@ -63,7 +63,7 @@ export function SiteHeader() {
           {!loading && user ? (
             <>
               <NotificationBell userId={user.id} />
-              <span className="hidden text-sm sm:inline">
+              <span className="hidden text-sm lg:inline">
                 <span className="font-medium">{profile?.full_name || user.email}</span>
                 {role && <span className="ms-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{roleLabel[role]}</span>}
               </span>
