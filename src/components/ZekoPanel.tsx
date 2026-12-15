@@ -176,7 +176,8 @@ function ZekoPanel({ open, avatar, onClose }: { open: boolean; avatar: string; o
   if (!open) return null;
 
   return (
-    <div className="fixed z-50" style={{ insetInlineStart: "1rem", bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}>
+    /* The panel opens above the button, so it uses the same physical left as the button (not inline-start, which is the right side in RTL). */
+    <div className="fixed z-50" style={{ left: "1rem", bottom: "calc(4.75rem + env(safe-area-inset-bottom))" }}>
       <section
         role="dialog"
         aria-label={t.title}
