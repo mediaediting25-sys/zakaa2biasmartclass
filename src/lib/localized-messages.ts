@@ -53,8 +53,18 @@ const phrases: Record<string, string> = {
 const INTERNAL_ERROR =
   /row-level security|permission denied for|violates (row-level security|foreign key|not-null|check|unique) constraint|duplicate key value|violates unique constraint|null value in column|relation "|column "|schema cache|could not find the (table|function)|PGRST\d|invalid input syntax|syntax error at or near|invalid JWT|JWT expired/i;
 
+// نص خطأ مش جملة: كائن اتحول لنص («[object Object]»)، أو ذيل إنجليزي قديم اتخزن مع الرسالة
+// زي «Automatic retries are used up». الحالتين دول لازم يظهر بدالهم جملة واحدة مفهومة.
+const BROKEN_ERROR = /\[object Object\]|Automatic retries are used up/i;
+// رسالة تقنية إنجليزي جاية من مزود أو من الشبكة مش جملة للي بيقرا بالعربي.
+const TECHNICAL_EN = /\b(error|failed|failure|timeout|timed out|busy|quota|rate limit|network|fetch failed|unauthorized)\b|\b(?:429|500|502|503|504)\b/i;
+const UNREADABLE_AR = "الخطوة دي مكمّلتش. جرّب تاني، ولو المشكلة اتكررت ابعتلنا صورة للشاشة.";
+const UNREADABLE_EN = "That step did not finish. Try again, and send us a screenshot if it keeps happening.";
+
 export function localizeMessage(locale: Locale, rawText: string) {
   const text = stripAiLimit(rawText);
+  if (BROKEN_ERROR.test(text)) return locale === "ar" ? UNREADABLE_AR : UNREADABLE_EN;
+  if (locale === "ar" && text.trim() && !/[\u0600-\u06FF]/.test(text) && TECHNICAL_EN.test(text)) return UNREADABLE_AR;
   if (INTERNAL_ERROR.test(text)) {
     return locale === "ar"
       ? "تعذّر تنفيذ الطلب. جرّب تاني، ولو المشكلة اتكررت ابعتلنا صورة للشاشة."
