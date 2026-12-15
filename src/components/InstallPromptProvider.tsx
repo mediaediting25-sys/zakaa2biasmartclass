@@ -20,6 +20,8 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
   const [platform, setPlatform] = useState({ ios: false, mobile: false, embedded: false });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  /** The prompt is armed once the intro is over; it waits for the first real interaction before it opens. */
+  const [armed, setArmed] = useState(false);
   const dismissed = useRef(false);
 
   useEffect(() => {
@@ -41,7 +43,7 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
     // Wait until the opening video has finished, even if playback fails.
     const timer = window.setTimeout(() => {
       const onDashboard = window.location.pathname.replace(/\/+$/, "") === "/teacher";
-      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches && !onDashboard) setOpen(true);
+      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches && !onDashboard) setArmed(true);
     }, 9000);
     return () => {
       clearTimeout(timer);
@@ -50,6 +52,27 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
       displayMode.removeEventListener("change", onDisplayMode);
     };
   }, []);
+
+  /**
+   * The install sheet used to cover the page on its own a few seconds after opening. It now waits
+   * for the first real interaction (a scroll, a tap or a key), so it never lands on top of a page
+   * the person has not started reading yet.
+   */
+  useEffect(() => {
+    if (!armed || open || installed) return;
+    function show() {
+      setArmed(false);
+      if (!dismissed.current) setOpen(true);
+    }
+    window.addEventListener("scroll", show, { passive: true, once: true });
+    window.addEventListener("pointerdown", show, { passive: true, once: true });
+    window.addEventListener("keydown", show, { once: true });
+    return () => {
+      window.removeEventListener("scroll", show);
+      window.removeEventListener("pointerdown", show);
+      window.removeEventListener("keydown", show);
+    };
+  }, [armed, open, installed]);
 
   function close() {
     setOpen(false);
