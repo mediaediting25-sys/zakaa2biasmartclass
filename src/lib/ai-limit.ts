@@ -1,8 +1,8 @@
 import { TEACHER_ACCESS_EXPIRED } from "./teacher-access";
 
 // Shared by the server (builds the limit error) and the browser (shows the dialog).
-// One unit = one ~50-page file, one quiz set (up to 10 questions) or one presentation.
-export type AiKind = "file" | "quiz" | "presentation";
+// One unit = one ~50-page file, one quiz set (up to 10 questions), one presentation or one question image.
+export type AiKind = "file" | "quiz" | "presentation" | "image";
 export type AiLimitInfo = { kind: AiKind; need: number; planLeft: number; credits: number; plan: string; cap: number };
 
 export const AI_TOPUP_UNITS = 4;
@@ -11,7 +11,7 @@ export const AI_TOPUP_PRICE_EGP = 100;
 const START = "[[AI_LIMIT:";
 const END = "]]";
 const EVENT = "ai-limit";
-const noun: Record<AiKind, string> = { file: "ملف تحليل", quiz: "طقم أسئلة", presentation: "عرض" };
+const noun: Record<AiKind, string> = { file: "ملف تحليل", quiz: "طقم أسئلة", presentation: "عرض", image: "صورة سؤال" };
 
 /** Units for a file by page count: one per 50 pages, and a page read by OCR costs about 0.14 of a unit. */
 export function fileUnits(pages: number, ocrPages: number) {
@@ -27,6 +27,11 @@ export function quizUnits(count: number, language: string) {
 export function aiLimitText(i: AiLimitInfo) {
   const have = i.planLeft + i.credits;
   const tail = `تقدر ترقّي باقتك أو تشتري رصيد إضافي (${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م) وتكمل فورًا. الطلاب والتقارير شغالين زي ما هم.`;
+  // صور الأسئلة: الوحدة = صورة واحدة، وبعض الباقات (زي التجربة المجانية) مالهاش صور خالص.
+  if (i.kind === "image")
+    return i.cap < 1
+      ? `صور الأسئلة بقت بتتحسب من رصيد الذكاء الاصطناعي، وباقتك الحالية (${i.plan === "starter" ? "التجربة المجانية" : i.plan}) مالهاش صور. الوحدة = صورة واحدة، وتقدر تشتري رصيد إضافي (${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م) وتكمل فورًا. الطلاب والتقارير شغالين زي ما هم.`
+      : `وصلت لحد صور الأسئلة في باقتك: ${i.cap} صورة، والمتاح عندك ${have}. ${tail}`;
   if (i.kind === "file" && i.need > 1)
     return `الملف ده بياخد ${i.need} وحدات (الكتاب الكامل = 3، والصفحات المصوّرة بتاخد أكتر) والمتاح عندك ${have}. ${tail}`;
   if (i.need > 1) return `الطلب ده يحتاج ${i.need} وحدات والمتاح عندك ${have}. ${tail}`;
@@ -80,7 +85,7 @@ export function emitAiLimit(error: unknown) {
 /** Opens the same dialog on its top-up options, for the button on the subscription screen. */
 export function showAiTopup() {
   if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent<AiLimitEvent>(EVENT, { detail: { text: `رصيد إضافي: ${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م. الوحدة = ملف تحليل أو طقم أسئلة أو عرض.`, info: null } }));
+  window.dispatchEvent(new CustomEvent<AiLimitEvent>(EVENT, { detail: { text: `رصيد إضافي: ${AI_TOPUP_UNITS} وحدات بـ${AI_TOPUP_PRICE_EGP} ج.م. الوحدة = ملف تحليل أو طقم أسئلة أو عرض أو صورة سؤال.`, info: null } }));
 }
 
 export function onAiLimit(handler: (event: AiLimitEvent) => void) {
