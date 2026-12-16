@@ -128,10 +128,9 @@ export function InviteCodes({ courseId }: { courseId: string }) {
   const allCodes = codes.data ?? [];
   const studentRows = allCodes.filter((r) => r.role !== "parent");
   const parentRows = allCodes.filter((r) => r.role === "parent");
-  /** كود ولي الأمر بتاع كود الطالب: اللي اتولد معاه، أو اللي المعلم عمله بعدين لنفس الطالب. */
-  const parentOf = (row: GroupCode) =>
-    parentRows.find((p) => p.paired_code_id === row.id) ??
-    (row.used_by ? parentRows.find((p) => !p.paired_code_id && p.student_id === row.used_by) : undefined);
+  /** أكواد ولي الأمر بتاعة كود الطالب: اللي اتولد معاه، وكل اللي المعلم عمله بعدين لنفس الطالب. */
+  const parentsOf = (row: GroupCode) =>
+    parentRows.filter((p) => p.paired_code_id === row.id || (!!row.used_by && !p.paired_code_id && p.student_id === row.used_by));
 
   return (
     <section className="surface p-5">
@@ -187,7 +186,7 @@ export function InviteCodes({ courseId }: { courseId: string }) {
           <div className="mt-5 space-y-2">
             {codes.isPending && <p role="status">{tr("جارٍ التحميل…")}</p>}
             {studentRows.map((row) => {
-              const parent = parentOf(row);
+              const parents = parentsOf(row);
               return (
                 <div key={row.id} className="rounded-lg border border-border p-3 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -206,17 +205,20 @@ export function InviteCodes({ courseId }: { courseId: string }) {
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/60 pt-2 text-xs">
                     <span className="font-semibold">{tr("كود ولي الأمر")}</span>
-                    {parent ? (
-                      <>
+                    {parents.length === 0 && (
+                      <span className="text-muted-foreground">
+                        {row.used_at ? tr("مفيش كود ولي أمر — اضغط «كود ولي أمر إضافي».") : tr("هيتولد تلقائي لما الطالب يدخل بكوده.")}
+                      </span>
+                    )}
+                    {parents.map((parent) => (
+                      <span key={parent.id} className="flex flex-wrap items-center gap-2">
                         <span className="font-mono" dir="ltr">{formatCode(parent.code)}</span>
                         <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(parent)}`}>{state(parent)}</span>
                         {parent.used_at && <span className="text-muted-foreground">· {parent.used_by_name ?? "—"}</span>}
                         <Button size="sm" variant="outline" onClick={() => copy(formatCode(parent.code))}><Copy className="size-3" /></Button>
                         {!parent.used_at && !parent.revoked_at && <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(parent.id)}>{tr("إلغاء")}</Button>}
-                      </>
-                    ) : (
-                      <span className="text-muted-foreground">{tr("هيتولد تلقائي لما الطالب يدخل بكوده.")}</span>
-                    )}
+                      </span>
+                    ))}
                     {row.used_at && row.used_by && (
                       <Button size="sm" variant="outline" disabled={extraParent.isPending} onClick={() => extraParent.mutate(row.used_by as string)}>
                         {tr("كود ولي أمر إضافي")}
