@@ -192,6 +192,10 @@ export function TeacherSubscription({ userId }: { userId: string }) {
         : `${caps.books} AI files`;
   const pending = data.data.requests.some(r => r.status === "pending");
   const labels = { active: tr("مدة سارية"), expired: tr("انتهت المدة"), upcoming: tr("مدة قادمة"), unset: tr("لم تُحدد مدة بعد") };
+  // صور الأسئلة بقت جزء من رصيد الذكاء الاصطناعي (0065): نفس أرقام الخادم، من غير ما يتغير شكل الرد.
+  const quotaWithImages = usage.data?.quota as unknown as { used?: { image?: number }; caps?: { image?: number } | null } | undefined;
+  const imagesUsed = quotaWithImages?.used?.image ?? 0;
+  const imagesCap = typeof quotaWithImages?.caps?.image === "number" ? quotaWithImages.caps.image : null;
   return <section aria-label={tr("اشتراكي")} className="mb-8 border-b border-border pb-6">
     <h2 className="mb-3 flex items-center gap-2 text-lg font-bold"><CalendarClock className="size-5 text-primary" />{tr("اشتراكي")}</h2>
     <p className={!data.data.active ? "text-destructive" : "text-primary"}>{data.data.active ? status.period?.isTrial ? tr("تجربة مجانية — 30 يومًا") : tr("مدة سارية") : labels[status.status]}</p>
@@ -205,8 +209,8 @@ export function TeacherSubscription({ userId }: { userId: string }) {
         {usage.data.quota.caps && (
           <p>
             {locale === "ar"
-              ? `أطقم الأسئلة: ${usage.data.quota.used.quiz} من ${usage.data.quota.caps.quiz} · العروض: ${usage.data.quota.used.presentation} من ${usage.data.quota.caps.presentation}`
-              : `Quiz sets: ${usage.data.quota.used.quiz} of ${usage.data.quota.caps.quiz} · Presentations: ${usage.data.quota.used.presentation} of ${usage.data.quota.caps.presentation}`}
+              ? `أطقم الأسئلة: ${usage.data.quota.used.quiz} من ${usage.data.quota.caps.quiz} · العروض: ${usage.data.quota.used.presentation} من ${usage.data.quota.caps.presentation}${imagesCap === null ? "" : ` · صور الأسئلة: ${imagesUsed} من ${imagesCap}`}`
+              : `Quiz sets: ${usage.data.quota.used.quiz} of ${usage.data.quota.caps.quiz} · Presentations: ${usage.data.quota.used.presentation} of ${usage.data.quota.caps.presentation}${imagesCap === null ? "" : ` · Question images: ${imagesUsed} of ${imagesCap}`}`}
           </p>
         )}
         {!usage.data.quota.exempt && (
@@ -224,6 +228,9 @@ export function TeacherSubscription({ userId }: { userId: string }) {
           <li>{filesLine}</li>
           <li>{locale === "ar" ? (caps.quizzes === 1 ? "طقم أسئلة واحد شهريًا" : `${caps.quizzes} طقم أسئلة شهريًا`) : `${caps.quizzes} quiz ${caps.quizzes === 1 ? "set" : "sets"} a month`}</li>
           <li>{locale === "ar" ? (caps.presentations === 1 ? "عرض تفاعلي واحد شهريًا" : `${caps.presentations} عروض شهريًا`) : `${caps.presentations} ${caps.presentations === 1 ? "presentation" : "presentations"} a month`}</li>
+          {imagesCap !== null && imagesCap > 0 && (
+            <li>{locale === "ar" ? (imagesCap === 1 ? "صورة سؤال واحدة شهريًا" : `${imagesCap} صور أسئلة شهريًا`) : `${imagesCap} question ${imagesCap === 1 ? "image" : "images"} a month`}</li>
+          )}
           <li>{locale === "ar" ? "رصيد إضافي متاح في أي وقت لو احتجت أكتر" : "Extra credit is available any time you need it"}</li>
         </ul>
       </div>
