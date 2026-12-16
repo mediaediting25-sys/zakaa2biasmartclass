@@ -544,47 +544,60 @@ export const setQuestionImage = createServerFn({ method: "POST" })
     let path: string | null = null;
     let imageUnavailable = false;
     if (!data.remove) {
-      const { generateQuestionImage, getProvider } = await import("@/server/ai/gateway.server");
-      let image: { base64: string; mimeType: string } | null = null;
-      try {
-        // Image models follow short English scene descriptions, not Arabic questions. The scene always comes
-        // from the question itself; a teacher's note only changes the style, never the subject.
-        const answer = String((q.correct_answer as { value?: unknown } | null)?.value ?? "").slice(0, 300);
-        let scene = "";
-        let style = "";
-        try {
-          const out = await getProvider().generateJson<{ scene: string; style: string }>({
-            schemaName: "image_scene",
-            schema: { type: "object", additionalProperties: false, required: ["scene", "style"], properties: { scene: { type: "string" }, style: { type: "string" } } },
-            effort: "low",
-            system:
-              "You write prompts for an image generator that illustrates school questions. Reply with a scene and a style. SCENE: ONE English description of 25 to 50 words of the concrete objects, characters and setting that show the IDEA of the question itself, chosen from the question, the correct answer and the explanation (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). The scene must come from the question and never from the teacher's note. Describe only what is visible. Never include words, letters, numbers, labels or writing in the scene. Do not write the answer as a caption. STYLE: if the message has a TEACHER STYLE, translate it to English and return a short visual style directive (colours, drawing style, mood, level of detail); otherwise return an empty string.",
-            user: `${data.hint ? `TEACHER STYLE: ${data.hint}\n` : ""}Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
-          });
-          scene = typeof out.scene === "string" ? out.scene.trim().slice(0, 600) : "";
-          style = typeof out.style === "string" ? out.style.trim().slice(0, 300) : "";
-        } catch (e) {
-          console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
-        }
-        // No scene means the scene model could not be reached. A generic classroom picture would be wrong for
-        // this question, so no image is better than a misleading one.
-        if (!scene) throw new Error("تعذر تجهيز وصف الصورة الآن");
-        const subject = scene;
-        image = await generateQuestionImage(
-          `${subject}. ${style ? `Visual style: ${style}. ` : "Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. "}The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that normally carries text or symbols, including a chalkboard, whiteboard, poster, sign, book cover, screen, name tag, keyboard keys, keypad buttons, clock face, ruler or calculator display, is left completely blank.`,
-        );
-      } catch (e) {
-        // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
-        console.warn("Question image unavailable", { questionId: data.questionId, reason: e instanceof Error ? e.message : "" });
-        imageUnavailable = true;
-      }
-      if (image) {
-        const bytes = Uint8Array.from(atob(image.base64), c => c.charCodeAt(0));
-        const extension = image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.split("/")[1];
-        path = `${q.course_id}/${data.questionId}-${Date.now()}.${extension}`;
-        const up = await supabaseAdmin.storage.from("question-images").upload(path, bytes, { contentType: image.mimeType });
-        if (up.error) throw new Error("تعذر حفظ الصورة");
-      }
+      // صور الأسئلة بقت بتتحسب من الرصيد زي أي توليد تاني: الوحدة بتتحجز قبل أي نداء موديل، وبترجع لو مطلعتش صورة.
+      const { withAiReservation } = await import("@/server/ai-quota.server");
+      await withAiReservation(
+        supabaseAdmin,
+        context.userId,
+        "image",
+        1,
+        `question:${data.questionId}`,
+        async () => {
+          const { generateQuestionImage, getProvider } = await import("@/server/ai/gateway.server");
+          let image: { base64: string; mimeType: string } | null = null;
+          try {
+            // Image models follow short English scene descriptions, not Arabic questions. The scene always comes
+            // from the question itself; a teacher's note only changes the style, never the subject.
+            const answer = String((q.correct_answer as { value?: unknown } | null)?.value ?? "").slice(0, 300);
+            let scene = "";
+            let style = "";
+            try {
+              const out = await getProvider().generateJson<{ scene: string; style: string }>({
+                schemaName: "image_scene",
+                schema: { type: "object", additionalProperties: false, required: ["scene", "style"], properties: { scene: { type: "string" }, style: { type: "string" } } },
+                effort: "low",
+                system:
+                  "You write prompts for an image generator that illustrates school questions. Reply with a scene and a style. SCENE: ONE English description of 25 to 50 words of the concrete objects, characters and setting that show the IDEA of the question itself, chosen from the question, the correct answer and the explanation (use a simple visual metaphor if the idea is abstract, for example a computer processor chip shown as a glowing brain inside a computer). The scene must come from the question and never from the teacher's note. Describe only what is visible. Never include words, letters, numbers, labels or writing in the scene. Do not write the answer as a caption. STYLE: if the message has a TEACHER STYLE, translate it to English and return a short visual style directive (colours, drawing style, mood, level of detail); otherwise return an empty string.",
+                user: `${data.hint ? `TEACHER STYLE: ${data.hint}\n` : ""}Question: ${q.stem}\nCorrect answer: ${answer}\nExplanation: ${String(q.explanation ?? "").slice(0, 300)}`,
+              });
+              scene = typeof out.scene === "string" ? out.scene.trim().slice(0, 600) : "";
+              style = typeof out.style === "string" ? out.style.trim().slice(0, 300) : "";
+            } catch (e) {
+              console.warn("Image scene prompt unavailable, using the question text", { reason: e instanceof Error ? e.message : "" });
+            }
+            // No scene means the scene model could not be reached. A generic classroom picture would be wrong for
+            // this question, so no image is better than a misleading one.
+            if (!scene) throw new Error("تعذر تجهيز وصف الصورة الآن");
+            const subject = scene;
+            image = await generateQuestionImage(
+              `${subject}. ${style ? `Visual style: ${style}. ` : "Friendly flat vector illustration for school children, bright colors, simple clean composition, centered subject. "}The picture is purely visual: no letters, no words, no numbers, no captions, no labels, no signs, no writing anywhere. Any surface that normally carries text or symbols, including a chalkboard, whiteboard, poster, sign, book cover, screen, name tag, keyboard keys, keypad buttons, clock face, ruler or calculator display, is left completely blank.`,
+            );
+          } catch (e) {
+            // The question is already saved. A missing illustration must not fail the whole action or show a raw provider error.
+            console.warn("Question image unavailable", { questionId: data.questionId, reason: e instanceof Error ? e.message : "" });
+            imageUnavailable = true;
+          }
+          if (image) {
+            const bytes = Uint8Array.from(atob(image.base64), c => c.charCodeAt(0));
+            const extension = image.mimeType === "image/jpeg" ? "jpg" : image.mimeType.split("/")[1];
+            path = `${q.course_id}/${data.questionId}-${Date.now()}.${extension}`;
+            const up = await supabaseAdmin.storage.from("question-images").upload(path, bytes, { contentType: image.mimeType });
+            if (up.error) throw new Error("تعذر حفظ الصورة");
+          }
+          return { imagePath: path, imageUnavailable };
+        },
+        (r) => !r.imageUnavailable && !!r.imagePath,
+      );
     }
     if (imageUnavailable) return { imagePath: q.image_path, imageUnavailable: true };
     const { error: updateError } = await context.supabase.from("questions").update({ image_path: path, status: "draft" }).eq("id", data.questionId);
