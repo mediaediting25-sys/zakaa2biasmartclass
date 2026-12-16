@@ -1,11 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
-import { Eye, EyeOff, GraduationCap } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, GraduationCap } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { BackButton } from "@/components/BackButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
@@ -218,7 +217,13 @@ function AuthPage() {
           </div>
         </div>
       )}
-      <BackButton className="absolute top-4 start-4" />
+      {/* سهم الرجوع في صفحة الدخول بيروح على صفحة الموقع الرئيسية على طول. */}
+      <Button asChild variant="ghost" size="sm" className="absolute top-4 start-4">
+        <Link to="/" aria-label={ar ? "رجوع للصفحة الرئيسية" : "Back to home"}>
+          <ArrowRight className="size-4 ltr:rotate-180" />
+          <span className="hidden sm:inline">{ar ? "رجوع" : "Back"}</span>
+        </Link>
+      </Button>
       <div className="w-full max-w-md">
         <div className="mb-6 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2 font-display text-lg font-bold">
