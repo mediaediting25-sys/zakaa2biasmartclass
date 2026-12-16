@@ -10,7 +10,7 @@ export const registerWithCode = createServerFn({ method: "POST" })
       .object({
         fullName: z.string().trim().min(2).max(80),
         phone: z.string().trim().min(6).max(20),
-        password: z.string().min(6).max(72),
+        password: z.string().min(8).max(72),
         code: z.string().trim().min(4).max(20),
       })
       .parse(input),
