@@ -1,3 +1,5 @@
+import { TEACHER_ACCESS_EXPIRED } from "./teacher-access";
+
 // Shared by the server (builds the limit error) and the browser (shows the dialog).
 // One unit = one ~50-page file, one quiz set (up to 10 questions) or one presentation.
 export type AiKind = "file" | "quiz" | "presentation";
@@ -54,13 +56,23 @@ export function stripAiLimit(message: string) {
   return message.includes(START) ? parseAiLimit(message).text : message;
 }
 
-export type AiLimitEvent = { text: string; info: AiLimitInfo | null };
+/**
+ * expired = التجربة أو الاشتراك نفسه خلص، مش حد الوحدات. نفس الديالوج بيظهر،
+ * بس بأزرار اشتراك وتجديد بدل ترقية/رصيد إضافي.
+ */
+export type AiLimitEvent = { text: string; info: AiLimitInfo | null; expired?: boolean };
 
 /** Opens the limit dialog when the error is a limit error. Returns true if it was. */
 export function emitAiLimit(error: unknown) {
   const raw = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  if (typeof window === "undefined") return false;
+  // المدة نفسها خلصت: الرسالة جاية من requireTeacherAccess أو من reserve_ai_usage (no_access).
+  if (raw.includes(TEACHER_ACCESS_EXPIRED)) {
+    window.dispatchEvent(new CustomEvent<AiLimitEvent>(EVENT, { detail: { text: raw, info: null, expired: true } }));
+    return true;
+  }
   const parsed = parseAiLimit(raw);
-  if (!parsed.info || typeof window === "undefined") return false;
+  if (!parsed.info) return false;
   window.dispatchEvent(new CustomEvent<AiLimitEvent>(EVENT, { detail: parsed }));
   return true;
 }
