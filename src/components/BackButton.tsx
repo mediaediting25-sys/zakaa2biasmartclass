@@ -7,8 +7,14 @@ import { useI18n } from "@/lib/i18n";
 export function BackButton({ className = "" }: { className?: string }) {
   const { tr } = useI18n();
   const router = useRouter();
+  /**
+   * الرجوع آمن بس لو فيه خطوة سابقة جوه الموقع نفسه. اللي بيدخل من لينك مباشر (واتساب مثلًا)
+   * مؤشره 0، وكان الزرار بيرجّعه لصفحة فاضية بره الموقع (about:blank). دلوقتي بيروح للرئيسية.
+   * التنقل العادي جوه البرنامج زي ما هو بالحرف.
+   */
   const goBack = () => {
-    if (typeof window !== "undefined" && window.history.length > 1) router.history.back();
+    const index = (window.history.state as { __TSR_index?: number } | null)?.__TSR_index;
+    if (typeof index === "number" && index > 0) router.history.back();
     else router.navigate({ to: "/" });
   };
   return (
