@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ArrowRightLeft, Copy, MessageCircle, Smartphone, TrendingUp } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowRightLeft, CalendarClock, Copy, MessageCircle, Smartphone, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { AI_TOPUP_PRICE_EGP, AI_TOPUP_UNITS, onAiLimit, type AiLimitEvent } from "@/lib/ai-limit";
@@ -20,6 +21,7 @@ const db = supabase as unknown as { rpc: (fn: string, args?: Record<string, unkn
 export function AiLimitDialog() {
   const { locale } = useI18n();
   const ar = locale === "ar";
+  const navigate = useNavigate();
   const [event, setEvent] = useState<AiLimitEvent | null>(null);
   const [paying, setPaying] = useState(false);
   const [sending, setSending] = useState(false);
@@ -53,12 +55,30 @@ export function AiLimitDialog() {
     <Dialog open={!!event} onOpenChange={(open) => { if (!open) { setEvent(null); setPaying(false); } }}>
       <DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] overflow-y-auto" dir={ar ? "rtl" : "ltr"}>
         <DialogHeader>
-          <DialogTitle>{event?.info ? (ar ? "وصلت للحد المسموح" : "You reached your limit") : ar ? "شراء رصيد إضافي" : "Buy extra credit"}</DialogTitle>
+          <DialogTitle>
+            {event?.expired
+              ? (ar ? "انتهت مدة التجربة أو الاشتراك" : "Your trial or subscription has ended")
+              : event?.info ? (ar ? "وصلت للحد المسموح" : "You reached your limit") : ar ? "شراء رصيد إضافي" : "Buy extra credit"}
+          </DialogTitle>
           <DialogDescription className="leading-relaxed">
-            {event?.info ? event.text : ar ? event?.text : `Extra credit: ${AI_TOPUP_UNITS} units for EGP ${AI_TOPUP_PRICE_EGP}. One unit is one analysed file, one quiz set or one presentation.`}
+            {event?.expired || event?.info ? event.text : ar ? event?.text : `Extra credit: ${AI_TOPUP_UNITS} units for EGP ${AI_TOPUP_PRICE_EGP}. One unit is one analysed file, one quiz set or one presentation.`}
           </DialogDescription>
         </DialogHeader>
-        {!paying ? (
+        {event?.expired ? (
+          <div className="grid gap-2">
+            <Button asChild>
+              <Link to="/pricing" onClick={() => setEvent(null)}><TrendingUp className="size-4" />{ar ? "اشترك الآن" : "Subscribe now"}</Link>
+            </Button>
+            <Button variant="outline" onClick={() => { setEvent(null); navigate({ to: "/teacher" }); }}>
+              <CalendarClock className="size-4" />{ar ? "اطلب تجديد الاشتراك" : "Request a renewal"}
+            </Button>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {ar
+                ? "اطلب التجديد من «اشتراكي» في لوحتك: تختار الباقة وتشوف طرق الدفع، والإدارة بتفعّل الحساب بعد وصول المبلغ. قراءة مقرراتك وتقاريرك شغالة زي ما هي."
+                : "Request the renewal from «My subscription» on your dashboard: pick a plan, see the payment methods, and the administration activates the account once the payment arrives. Reading your courses and reports keeps working."}
+            </p>
+          </div>
+        ) : !paying ? (
           <div className="grid gap-2">
             <Button asChild>
               <a href="/pricing"><TrendingUp className="size-4" />{ar ? "ترقية الباقة" : "Upgrade my plan"}</a>
