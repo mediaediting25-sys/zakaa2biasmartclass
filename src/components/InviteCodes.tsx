@@ -10,6 +10,18 @@ import { formatDay } from "@/lib/date-format";
 import { formatCode } from "@/lib/invite-codes";
 import { useI18n } from "@/lib/i18n";
 
+/** أقصى عدد أكواد في الطلب الواحد. قاعدة البيانات بتقبل لحد 100، والواجهة بتقف عند 50. */
+const MAX_CODES = 50;
+
+/** عدد صحيح من 1 لـ50: الكسر بياخد الجزء الصحيح، والحروف والسالب بيتشالوا، وأكبر من 50 بيرجع 50. */
+export function clampCodeCount(raw: string) {
+  const latin = raw.replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)));
+  const whole = latin.split(/[.,٫]/)[0] ?? "";
+  const digits = whole.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  return String(Math.min(Math.max(Number(digits), 1), MAX_CODES));
+}
+
 type GroupCode = {
   id: string; code: string; group_name: string | null; label: string | null; created_at: string;
   expires_at: string; used_at: string | null; used_by_name: string | null; used_by_phone: string | null; revoked_at: string | null;
@@ -53,7 +65,7 @@ export function InviteCodes({ courseId }: { courseId: string }) {
       const { data, error } = await untyped.rpc("issue_group_codes", {
         _course_id: courseId,
         _group_id: groupId || null,
-        _count: Number(count) || 1,
+        _count: Math.min(Math.max(Math.trunc(Number(count)) || 1, 1), MAX_CODES),
         _label: label.trim() || null,
       });
       if (error) throw new Error(error.message);
@@ -114,9 +126,16 @@ export function InviteCodes({ courseId }: { courseId: string }) {
               </select>
             </label>
             <label className="text-sm">{tr("عدد الأكواد")}
-              <select className="mt-1 block rounded-md border border-input bg-background p-2" value={count} onChange={(e) => setCount(e.target.value)}>
-                {["1", "5", "10", "20"].map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
+              <Input
+                className="mt-1 block w-24"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={3}
+                value={count}
+                onChange={(e) => setCount(clampCodeCount(e.target.value))}
+                onBlur={() => setCount((current) => current || "1")}
+                aria-label={tr("عدد الأكواد")}
+              />
             </label>
             <label className="min-w-40 flex-1 text-sm">{tr("اسم الطالب (اختياري)")}
               <Input className="mt-1" value={label} onChange={(e) => setLabel(e.target.value)} placeholder={tr("لو بتطلع كود لطالب واحد")} />
