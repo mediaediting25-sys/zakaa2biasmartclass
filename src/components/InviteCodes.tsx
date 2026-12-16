@@ -23,8 +23,9 @@ export function clampCodeCount(raw: string) {
 }
 
 type GroupCode = {
-  id: string; code: string; group_name: string | null; label: string | null; created_at: string;
+  id: string; code: string; role: "student" | "parent"; group_name: string | null; label: string | null; created_at: string;
   expires_at: string; used_at: string | null; used_by_name: string | null; used_by_phone: string | null; revoked_at: string | null;
+  paired_code_id: string | null; student_id: string | null; student_name: string | null; used_by: string | null;
 };
 
 /**
@@ -81,6 +82,23 @@ export function InviteCodes({ courseId }: { courseId: string }) {
       toast.error(/group/i.test(e.message) ? (ar ? "اختار مجموعة أول" : "Pick a group first") : (ar ? "تعذّر إنشاء الأكواد" : "Could not create codes")),
   });
 
+  /** كود ولي أمر إضافي لطالب مسجل بالفعل — المعلم بس. */
+  const extraParent = useMutation({
+    mutationFn: async (studentId: string) => {
+      const { data, error } = await untyped.rpc("issue_course_parent_code", { _course_id: courseId, _student_id: studentId });
+      if (error) throw new Error(error.message);
+      return data as string;
+    },
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ["course-invite-codes", courseId] });
+      toast.success(ar ? "اتعمل كود ولي أمر إضافي" : "Extra parent code created");
+    },
+    onError: (e: Error) =>
+      toast.error(/enough/i.test(e.message)
+        ? (ar ? "فيه كودين ولي أمر متاحين بالفعل — استخدمهم أو الغِيهم الأول." : "Two unused parent codes already")
+        : (ar ? "تعذّر إنشاء كود ولي الأمر" : "Could not create a parent code")),
+  });
+
   const revoke = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await untyped.rpc("revoke_invite_code", { _id: id });
@@ -106,6 +124,14 @@ export function InviteCodes({ courseId }: { courseId: string }) {
     row.used_at ? tr("مستخدم") : row.revoked_at ? tr("ملغي") : Date.parse(row.expires_at) <= Date.now() ? tr("منتهي") : tr("متاح");
   const stateClass = (row: GroupCode) =>
     row.used_at ? "bg-primary/15 text-primary" : row.revoked_at || Date.parse(row.expires_at) <= Date.now() ? "bg-muted text-muted-foreground" : "bg-success/15 text-success";
+
+  const allCodes = codes.data ?? [];
+  const studentRows = allCodes.filter((r) => r.role !== "parent");
+  const parentRows = allCodes.filter((r) => r.role === "parent");
+  /** كود ولي الأمر بتاع كود الطالب: اللي اتولد معاه، أو اللي المعلم عمله بعدين لنفس الطالب. */
+  const parentOf = (row: GroupCode) =>
+    parentRows.find((p) => p.paired_code_id === row.id) ??
+    (row.used_by ? parentRows.find((p) => !p.paired_code_id && p.student_id === row.used_by) : undefined);
 
   return (
     <section className="surface p-5">
@@ -160,23 +186,47 @@ export function InviteCodes({ courseId }: { courseId: string }) {
 
           <div className="mt-5 space-y-2">
             {codes.isPending && <p role="status">{tr("جارٍ التحميل…")}</p>}
-            {(codes.data ?? []).map((row) => (
-              <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3 text-sm">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-mono" dir="ltr">{formatCode(row.code)}</span>
-                  <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{row.group_name ?? tr("بدون مجموعة")}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(row)}`}>{state(row)}</span>
-                  <span className="text-muted-foreground">{formatDay(row.created_at, ar)}</span>
-                  {row.used_at && <span className="text-muted-foreground">· {row.used_by_name ?? "—"} {row.used_by_phone ? `· ${row.used_by_phone}` : ""}</span>}
-                  {row.label && <span className="text-muted-foreground">· {row.label}</span>}
+            {studentRows.map((row) => {
+              const parent = parentOf(row);
+              return (
+                <div key={row.id} className="rounded-lg border border-border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-mono" dir="ltr">{formatCode(row.code)}</span>
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs">{row.group_name ?? tr("بدون مجموعة")}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(row)}`}>{state(row)}</span>
+                      <span className="text-muted-foreground">{formatDay(row.created_at, ar)}</span>
+                      {row.used_at && <span className="text-muted-foreground">· {row.used_by_name ?? "—"} {row.used_by_phone ? `· ${row.used_by_phone}` : ""}</span>}
+                      {row.label && <span className="text-muted-foreground">· {row.label}</span>}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => copy(formatCode(row.code))}><Copy className="size-3" /></Button>
+                      {!row.used_at && !row.revoked_at && <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(row.id)}>{tr("إلغاء")}</Button>}
+                    </div>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-border/60 pt-2 text-xs">
+                    <span className="font-semibold">{tr("كود ولي الأمر")}</span>
+                    {parent ? (
+                      <>
+                        <span className="font-mono" dir="ltr">{formatCode(parent.code)}</span>
+                        <span className={`rounded-full px-2 py-0.5 text-xs ${stateClass(parent)}`}>{state(parent)}</span>
+                        {parent.used_at && <span className="text-muted-foreground">· {parent.used_by_name ?? "—"}</span>}
+                        <Button size="sm" variant="outline" onClick={() => copy(formatCode(parent.code))}><Copy className="size-3" /></Button>
+                        {!parent.used_at && !parent.revoked_at && <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(parent.id)}>{tr("إلغاء")}</Button>}
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">{tr("هيتولد تلقائي لما الطالب يدخل بكوده.")}</span>
+                    )}
+                    {row.used_at && row.used_by && (
+                      <Button size="sm" variant="outline" disabled={extraParent.isPending} onClick={() => extraParent.mutate(row.used_by as string)}>
+                        {tr("كود ولي أمر إضافي")}
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => copy(formatCode(row.code))}><Copy className="size-3" /></Button>
-                  {!row.used_at && !row.revoked_at && <Button size="sm" variant="destructive" disabled={revoke.isPending} onClick={() => revoke.mutate(row.id)}>{tr("إلغاء")}</Button>}
-                </div>
-              </div>
-            ))}
-            {codes.data && !codes.data.length && <p className="text-muted-foreground">{tr("لسه مفيش أكواد للمقرر ده.")}</p>}
+              );
+            })}
+            {codes.data && !studentRows.length && <p className="text-muted-foreground">{tr("لسه مفيش أكواد للمقرر ده.")}</p>}
           </div>
         </>
       )}
