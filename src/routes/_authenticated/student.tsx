@@ -1,7 +1,7 @@
 import { useI18n } from "@/lib/i18n";
 import { formatDay } from "@/lib/date-format";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -180,9 +180,8 @@ function StudentHome() {
 }
 
 function ParentLinkCard() {
-  const { tr, locale, message } = useI18n();
+  const { tr, locale } = useI18n();
   const ar = locale === "ar";
-  const qc = useQueryClient();
   const codes = useQuery({
     queryKey: ["my-parent-codes"],
     queryFn: async () => {
@@ -192,28 +191,13 @@ function ParentLinkCard() {
     },
     refetchOnWindowFocus: "always",
   });
-  const make = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await untyped.rpc("issue_parent_code", {});
-      if (error) throw new Error(error.message);
-      return data as string;
-    },
-    onSuccess: async () => {
-      toast.success(ar ? "اتعمل كود. ابعته لولي أمرك." : "Code created");
-      await qc.invalidateQueries({ queryKey: ["my-parent-codes"] });
-    },
-    onError: (e: Error) =>
-      toast.error(/limit/i.test(e.message) ? (ar ? "وصلت لحد الأكواد المسموح. اطلب من الإدارة." : "Code limit reached") : message(e.message)),
-  });
   const rows = codes.data ?? [];
-  const available = rows.filter((r) => !r.used_at && !r.revoked_at && Date.parse(r.expires_at) > Date.now());
   return (
     <Card className="p-5">
       <h2 className="mb-1 font-semibold">{tr("ربط ولي الأمر")}</h2>
       <p className="mb-3 text-sm text-muted-foreground">
-        {tr("اطلع كود وابعته لولي أمرك. كل كود بيفتح حساب ولي أمر واحد مرة واحدة، وبيربطه بيك. مسموح بكودين (الأب والأم)، والكود صالح 30 يوم.")}
+        {tr("كود ولي الأمر بقى بيتولد من عند معلمك مع كود اشتراكك، فمش محتاج تطلعه بنفسك. لو محتاج كود تاني، اطلبه من معلمك.")}
       </p>
-      <Button onClick={() => make.mutate()} disabled={make.isPending}>{tr("أنشئ كود لولي أمرك")}</Button>
       {rows.length > 0 && (
         <ul className="mt-4 space-y-2 text-sm">
           {rows.map((row) => {
@@ -236,7 +220,6 @@ function ParentLinkCard() {
           })}
         </ul>
       )}
-      {available.length === 0 && rows.length > 0 && <p className="mt-3 text-sm text-muted-foreground">{tr("مفيش كود متاح دلوقتي. اطلع واحد جديد لو محتاج.")}</p>}
     </Card>
   );
 }
