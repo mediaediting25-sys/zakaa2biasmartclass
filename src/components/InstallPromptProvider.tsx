@@ -42,8 +42,11 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
     displayMode.addEventListener("change", onDisplayMode);
     // Wait until the opening video has finished, even if playback fails.
     const timer = window.setTimeout(() => {
-      const onDashboard = window.location.pathname.replace(/\/+$/, "") === "/teacher";
-      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches && !onDashboard) setArmed(true);
+      const path = window.location.pathname.replace(/\/+$/, "");
+      // Not on the teacher dashboard, and not on the sign-in/sign-up screen: there the sheet would
+      // cover the one button the person came to press.
+      const busyScreen = path === "/teacher" || path === "/auth";
+      if (detected.mobile && !alreadyInstalled && !dismissed.current && !displayMode.matches && !busyScreen) setArmed(true);
     }, 9000);
     return () => {
       clearTimeout(timer);
@@ -54,24 +57,22 @@ export function InstallPromptProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * The install sheet used to cover the page on its own a few seconds after opening. It now waits
-   * for the first real interaction (a scroll, a tap or a key), so it never lands on top of a page
-   * the person has not started reading yet.
+   * The install sheet used to cover the page on its own a few seconds after opening, and a first tap
+   * is just as bad: the sheet lands on top of whatever the person was about to press (on the sign-in
+   * screen it swallowed the «دخول» button). So the only thing that opens it is scrolling into the
+   * page, which means the person is actually reading.
    */
   useEffect(() => {
     if (!armed || open || installed) return;
-    function show() {
+    function maybeShow() {
+      if (window.scrollY < 150) return;
       setArmed(false);
       if (!dismissed.current) setOpen(true);
     }
-    window.addEventListener("scroll", show, { passive: true, once: true });
-    window.addEventListener("pointerdown", show, { passive: true, once: true });
-    window.addEventListener("keydown", show, { once: true });
-    return () => {
-      window.removeEventListener("scroll", show);
-      window.removeEventListener("pointerdown", show);
-      window.removeEventListener("keydown", show);
-    };
+    // Already reading (scrolled before the intro finished): show it now instead of asking for more.
+    maybeShow();
+    window.addEventListener("scroll", maybeShow, { passive: true });
+    return () => window.removeEventListener("scroll", maybeShow);
   }, [armed, open, installed]);
 
   function close() {
